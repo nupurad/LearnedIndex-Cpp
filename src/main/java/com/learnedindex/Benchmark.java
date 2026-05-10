@@ -11,6 +11,7 @@ public final class Benchmark {
     private static final int WARMUP_LOOKUPS = 1_000_000;
     private static final int RMI_STAGE2_MODELS = 10_000;
     private static final int BTREE_ORDER = 256;
+    private static final int NEURAL_HIDDEN_SIZE = 16;
     private static final long RNG_SEED = 0xC0FFEEL;
 
     public static void main(String[] args) {
@@ -23,6 +24,7 @@ public final class Benchmark {
         System.out.println("   queries per measure: " + NUM_QUERIES);
         System.out.println("   warmup lookups:      " + WARMUP_LOOKUPS);
         System.out.println("   RMI stage-2 models:  " + RMI_STAGE2_MODELS);
+        System.out.println("   NN hidden size:      " + NEURAL_HIDDEN_SIZE);
         System.out.println("   B+tree order:        " + BTREE_ORDER);
         System.out.println("============================================================");
         System.out.println();
@@ -67,6 +69,7 @@ public final class Benchmark {
         indexFactories.add(() -> new BPlusTree(BTREE_ORDER));
         indexFactories.add(TreeMapIndex::new);
         indexFactories.add(() -> new RecursiveModelIndex(RMI_STAGE2_MODELS));
+        indexFactories.add(() -> new NeuralRMI(RMI_STAGE2_MODELS, NEURAL_HIDDEN_SIZE));
 
         int[] reference = null;
 
@@ -125,12 +128,17 @@ public final class Benchmark {
                     index.name(), buildMs, nanosPerLookup, memKB);
         }
 
-        RecursiveModelIndex tmp = new RecursiveModelIndex(RMI_STAGE2_MODELS);
-        tmp.build(keys);
-        RecursiveModelIndex.ErrorStats stats = tmp.errorStats();
+        RecursiveModelIndex tmpLin = new RecursiveModelIndex(RMI_STAGE2_MODELS);
+        tmpLin.build(keys);
+        RecursiveModelIndex.ErrorStats linStats = tmpLin.errorStats();
+
+        NeuralRMI tmpNN = new NeuralRMI(RMI_STAGE2_MODELS, NEURAL_HIDDEN_SIZE);
+        tmpNN.build(keys);
+        NeuralRMI.ErrorStats nnStats = tmpNN.errorStats();
+
         System.out.println();
-        System.out.printf(
-                "   RMI bound stats: %s%n", stats);
+        System.out.printf("   RMI(linear) bound stats: %s%n", linStats);
+        System.out.printf("   NeuralRMI   bound stats: %s%n", nnStats);
         System.out.println();
     }
 

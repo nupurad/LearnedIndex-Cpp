@@ -50,8 +50,6 @@ Desktop.ini
 # Project-specific
 CLAUDE.md
 
-BPlusTree.java
 LinearRegression.java
-RecursiveModelIndex.java
-SortedArrayIndex.java
-TreeMapIndex.java
+NeuralRMI.java
+TwoLayerNeuralNet.java
