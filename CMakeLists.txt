@@ -1,0 +1,138 @@
+# =============================================================================
+# LearnedIndex — C++17 port of the Recursive Model Index (Kraska et al. 2018)
+#
+# Targets produced by this file:
+#   learnedindex              static library with every index implementation
+#   LearnedIndex::learnedindex  namespaced alias (same name used after install)
+#   li_bench                  benchmark executable (bench/benchmark.cpp)
+#   learnedindex_tests        GoogleTest suite, registered with CTest
+# =============================================================================
+
+# 3.21 is the first release that understands CMakePresets.json schema v3 and
+# defines PROJECT_IS_TOP_LEVEL, both of which this build relies on.
+cmake_minimum_required(VERSION 3.21)
+
+project(LearnedIndex
+  VERSION 0.2.0
+  DESCRIPTION "Recursive Model Index (learned index) vs. B+tree, std::map and binary search"
+  LANGUAGES CXX)
+
+# -----------------------------------------------------------------------------
+# Project-wide language settings
+# -----------------------------------------------------------------------------
+# Every target (including GoogleTest) is compiled as strict ISO C++17.
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# -std=c++17 instead of -std=gnu++17: no GNU extensions, so the code stays
+# portable to other toolchains (Clang, Android NDK, MSVC).
+set(CMAKE_CXX_EXTENSIONS OFF)
+# Emit compile_commands.json for clangd / clang-tidy / IDEs.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# Default to an optimised build when the user gives no build type, because the
+# main purpose of this project is to measure performance.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+# -----------------------------------------------------------------------------
+# User-facing options
+# -----------------------------------------------------------------------------
+# Tests and benchmarks are on by default only when this is the top-level
+# project; a parent project that pulls us in with add_subdirectory() gets just
+# the library.
+option(LEARNEDINDEX_BUILD_TESTS      "Build the GoogleTest unit tests"      ${PROJECT_IS_TOP_LEVEL})
+option(LEARNEDINDEX_BUILD_BENCHMARKS "Build the li_bench benchmark program" ${PROJECT_IS_TOP_LEVEL})
+option(LEARNEDINDEX_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+
+# Helper function that applies the project's warning flags to a target.
+include(cmake/CompilerWarnings.cmake)
+# Standard install directory variables (CMAKE_INSTALL_INCLUDEDIR, ...). Needed
+# before the library target because its include path refers to them.
+include(GNUInstallDirs)
+
+# -----------------------------------------------------------------------------
+# Core library
+# -----------------------------------------------------------------------------
+add_library(learnedindex STATIC
+  src/fdlibm.cpp
+  src/java_random.cpp
+  src/data_generator.cpp
+  src/linear_regression.cpp
+  src/two_layer_neural_net.cpp
+  src/btree_index.cpp
+  src/rmi.cpp
+)
+add_library(LearnedIndex::learnedindex ALIAS learnedindex)
+
+# Public headers live in include/learnedindex/. While building we use the
+# source tree; after `cmake --install` consumers use <prefix>/include.
+target_include_directories(learnedindex PUBLIC
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+
+# Propagate the C++17 requirement to anything that links the library.
+target_compile_features(learnedindex PUBLIC cxx_std_17)
+
+# Position-independent code lets the static library be linked into a shared
+# object later (for example a JNI .so on Android).
+set_target_properties(learnedindex PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# Floating-point reproducibility: forbid the compiler from fusing a*b+c into a
+# single FMA instruction. AArch64 compilers do that by default, and the fused
+# result rounds differently, which would make trained models (and therefore
+# error bounds) differ between x86 and ARM builds. This is PUBLIC because the
+# lookup code is inline in the headers and is compiled into consumers too.
+target_compile_options(learnedindex PUBLIC
+  $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>)
+
+learnedindex_set_warnings(learnedindex)
+
+# -----------------------------------------------------------------------------
+# Benchmark executable
+# -----------------------------------------------------------------------------
+if(LEARNEDINDEX_BUILD_BENCHMARKS)
+  add_executable(li_bench bench/benchmark.cpp)
+  target_link_libraries(li_bench PRIVATE LearnedIndex::learnedindex)
+  # Bake build information into the binary so every benchmark report says
+  # exactly how it was produced.
+  target_compile_definitions(li_bench PRIVATE
+    LEARNEDINDEX_BUILD_TYPE="$<CONFIG>"
+    LEARNEDINDEX_SYSTEM_PROCESSOR="${CMAKE_SYSTEM_PROCESSOR}")
+  learnedindex_set_warnings(li_bench)
+endif()
+
+# -----------------------------------------------------------------------------
+# Tests
+# -----------------------------------------------------------------------------
+if(LEARNEDINDEX_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
+
+# -----------------------------------------------------------------------------
+# Install + package export, so other CMake projects can do
+#   find_package(LearnedIndex) ; target_link_libraries(app LearnedIndex::learnedindex)
+# -----------------------------------------------------------------------------
+include(CMakePackageConfigHelpers)
+
+install(TARGETS learnedindex
+  EXPORT LearnedIndexTargets
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(DIRECTORY include/learnedindex DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(EXPORT LearnedIndexTargets
+  NAMESPACE LearnedIndex::
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/LearnedIndex)
+
+configure_package_config_file(cmake/LearnedIndexConfig.cmake.in
+  ${CMAKE_CURRENT_BINARY_DIR}/LearnedIndexConfig.cmake
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/LearnedIndex)
+write_basic_package_version_file(
+  ${CMAKE_CURRENT_BINARY_DIR}/LearnedIndexConfigVersion.cmake
+  COMPATIBILITY SameMinorVersion)
+install(FILES
+  ${CMAKE_CURRENT_BINARY_DIR}/LearnedIndexConfig.cmake
+  ${CMAKE_CURRENT_BINARY_DIR}/LearnedIndexConfigVersion.cmake
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/LearnedIndex)

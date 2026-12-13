@@ -1,0 +1,7 @@
+# Package config consumed by find_package(LearnedIndex).
+@PACKAGE_INIT@
+
+# Pull in the exported LearnedIndex::learnedindex target.
+include("${CMAKE_CURRENT_LIST_DIR}/LearnedIndexTargets.cmake")
+
+check_required_components(LearnedIndex)
