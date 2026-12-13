@@ -36,41 +36,56 @@ std::string NeuralStage1::name(std::size_t num_stage2, const Config& config) {
          ",h=" + std::to_string(config.hidden_size) + ")";
 }
 
-void NeuralStage1::train(KeyView keys, const Config& config) {
-  const std::size_t n = keys.size();
+namespace detail {
 
-  // ---- Step 1: choose the training sample -----------------------------------
+void stratified_training_sample(KeyView keys, const NeuralStage1::Config& config,
+                                std::vector<Key>& xs, std::vector<Position>& ys) {
+  const std::size_t n = keys.size();
   // Training on all n keys for 100 epochs would be slow. A stratified sample
   // (one random key from each of `sample_count` equal-width strata) covers the
   // whole CDF evenly at a fraction of the cost.
   const std::size_t sample_count = std::min(config.train_samples, n);
-  std::vector<Key> xs(sample_count);
-  std::vector<Position> ys(sample_count);
+  xs.assign(sample_count, 0);
+  ys.assign(sample_count, 0);
   if (sample_count == n) {
     // Small dataset: use every key.
     for (std::size_t i = 0; i < n; ++i) {
       xs[i] = keys[i];
       ys[i] = static_cast<Position>(i);
     }
-  } else {
-    // Stratum i covers positions [i*step, (i+1)*step); pick a random offset
-    // (jitter) inside it.
-    const double step = static_cast<double>(n) / static_cast<double>(sample_count);
-    const auto step_int = static_cast<std::int32_t>(step);  // Java's (int) step
-    JavaRandom rng(config.seed ^ 0x123);
-    for (std::size_t i = 0; i < sample_count; ++i) {
-      const auto base = static_cast<std::size_t>(static_cast<double>(i) * step);
-      const auto jitter = static_cast<std::size_t>(rng.next_int(std::max<std::int32_t>(1, step_int)));
-      const std::size_t idx = std::min(n - 1, base + jitter);
-      xs[i] = keys[idx];
-      ys[i] = static_cast<Position>(idx);
-    }
+    return;
   }
+  // Stratum i covers positions [i*step, (i+1)*step); pick a random offset
+  // (jitter) inside it.
+  const double step = static_cast<double>(n) / static_cast<double>(sample_count);
+  const auto step_int = static_cast<std::int32_t>(step);  // Java's (int) step
+  JavaRandom rng(config.seed ^ 0x123);
+  for (std::size_t i = 0; i < sample_count; ++i) {
+    const auto base = static_cast<std::size_t>(static_cast<double>(i) * step);
+    const auto jitter = static_cast<std::size_t>(rng.next_int(std::max<std::int32_t>(1, step_int)));
+    const std::size_t idx = std::min(n - 1, base + jitter);
+    xs[i] = keys[idx];
+    ys[i] = static_cast<Position>(idx);
+  }
+}
 
-  // ---- Step 2: initialise and train the network -----------------------------
-  net_ = TwoLayerNeuralNet(config.hidden_size, config.seed);
-  net_.train(xs.data(), ys.data(), sample_count, config.epochs, config.batch_size,
-             config.learning_rate, config.seed ^ 0x456);
+TwoLayerNeuralNet train_neural_router(KeyView keys, const NeuralStage1::Config& config,
+                                      std::vector<Key>& xs, std::vector<Position>& ys) {
+  // Step 1: the training sample.
+  stratified_training_sample(keys, config, xs, ys);
+  // Step 2: initialise (He init from `seed`) and train with SGD.
+  TwoLayerNeuralNet net(config.hidden_size, config.seed);
+  net.train(xs.data(), ys.data(), xs.size(), config.epochs, config.batch_size,
+            config.learning_rate, config.seed ^ 0x456);
+  return net;
+}
+
+}  // namespace detail
+
+void NeuralStage1::train(KeyView keys, const Config& config) {
+  std::vector<Key> xs;
+  std::vector<Position> ys;
+  net_ = detail::train_neural_router(keys, config, xs, ys);
 }
 
 // ---------------------------------------------------------------------------

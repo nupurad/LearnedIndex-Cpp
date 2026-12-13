@@ -1,6 +1,10 @@
 {
   "version": 3,
-  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
   "configurePresets": [
     {
       "name": "base",
@@ -14,36 +18,93 @@
       "name": "debug",
       "displayName": "Debug (no optimisation, assertions on)",
       "inherits": "base",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
     },
     {
       "name": "release",
       "displayName": "Release (-O3, used for all benchmark numbers)",
       "inherits": "base",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     },
     {
       "name": "relwithdebinfo",
       "displayName": "Release + debug symbols (for profiling with perf)",
       "inherits": "base",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "release-scalar",
+      "displayName": "Release with SIMD disabled (A/B baseline for the NEON/AVX2 kernels)",
+      "inherits": "release",
+      "cacheVariables": {
+        "LEARNEDINDEX_FORCE_SCALAR": "ON"
+      }
+    },
+    {
+      "name": "release-avx2",
+      "displayName": "Release with AVX2 kernels (x86-64 only)",
+      "inherits": "release",
+      "cacheVariables": {
+        "LEARNEDINDEX_ENABLE_AVX2": "ON"
+      }
     }
   ],
   "buildPresets": [
-    { "name": "debug",          "configurePreset": "debug" },
-    { "name": "release",        "configurePreset": "release" },
-    { "name": "relwithdebinfo", "configurePreset": "relwithdebinfo" }
+    {
+      "name": "debug",
+      "configurePreset": "debug"
+    },
+    {
+      "name": "release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "relwithdebinfo",
+      "configurePreset": "relwithdebinfo"
+    },
+    {
+      "name": "release-scalar",
+      "configurePreset": "release-scalar"
+    },
+    {
+      "name": "release-avx2",
+      "configurePreset": "release-avx2"
+    }
   ],
   "testPresets": [
     {
       "name": "debug",
       "configurePreset": "debug",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     },
     {
       "name": "release",
       "configurePreset": "release",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "release-scalar",
+      "configurePreset": "release-scalar",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "release-avx2",
+      "configurePreset": "release-avx2",
+      "output": {
+        "outputOnFailure": true
+      }
     }
   ]
 }

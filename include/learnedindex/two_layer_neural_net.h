@@ -55,6 +55,17 @@ class TwoLayerNeuralNet {
 
   std::size_t hidden_size() const noexcept { return hidden_size_; }
 
+  // Read-only access to the trained parameters and normalisation constants.
+  // The Phase-2 float32 and W8A16 routers are made from these by
+  // post-training quantisation.
+  const std::vector<double>& w1() const noexcept { return w1_; }
+  const std::vector<double>& b1() const noexcept { return b1_; }
+  const std::vector<double>& w2() const noexcept { return w2_; }
+  double b2() const noexcept { return b2_; }
+  double input_min() const noexcept { return input_min_; }
+  double input_scale() const noexcept { return input_scale_; }
+  double output_scale() const noexcept { return output_scale_; }
+
   // Exact bytes owned by this object: the object itself plus the capacity of
   // its three weight vectors.
   std::size_t memory_bytes() const noexcept;

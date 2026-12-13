@@ -120,9 +120,24 @@ class NeuralStage1 {
 
   static std::string name(std::size_t num_stage2, const Config& config);
 
+  // The trained double-precision network (the source for quantised routers).
+  const TwoLayerNeuralNet& net() const noexcept { return net_; }
+
  private:
   TwoLayerNeuralNet net_;
 };
+
+namespace detail {
+// Draws the stratified (key, position) training sample used by every neural
+// stage-1 router: all keys if n <= train_samples, otherwise one randomly
+// jittered key per equal-width stratum (same RNG stream as the Java code).
+void stratified_training_sample(KeyView keys, const NeuralStage1::Config& config,
+                                std::vector<Key>& xs, std::vector<Position>& ys);
+
+// Draws the sample and trains a double-precision network on it.
+TwoLayerNeuralNet train_neural_router(KeyView keys, const NeuralStage1::Config& config,
+                                      std::vector<Key>& xs, std::vector<Position>& ys);
+}  // namespace detail
 
 // -----------------------------------------------------------------------------
 // The RMI itself.

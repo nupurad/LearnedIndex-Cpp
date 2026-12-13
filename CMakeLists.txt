@@ -44,6 +44,13 @@ endif()
 option(LEARNEDINDEX_BUILD_TESTS      "Build the GoogleTest unit tests"      ${PROJECT_IS_TOP_LEVEL})
 option(LEARNEDINDEX_BUILD_BENCHMARKS "Build the li_bench benchmark program" ${PROJECT_IS_TOP_LEVEL})
 option(LEARNEDINDEX_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+# SIMD selection is compile-time (see include/learnedindex/detail/simd.h):
+#   AArch64 -> NEON, always (it is part of the baseline ARMv8-A ISA)
+#   x86-64  -> AVX2 if LEARNEDINDEX_ENABLE_AVX2=ON, otherwise scalar
+option(LEARNEDINDEX_ENABLE_AVX2
+  "x86-64: compile the AVX2 kernels (-mavx2). The binary then requires an AVX2 CPU" OFF)
+option(LEARNEDINDEX_FORCE_SCALAR
+  "Disable all SIMD intrinsics (portable scalar kernels), for A/B measurements" OFF)
 
 # Helper function that applies the project's warning flags to a target.
 include(cmake/CompilerWarnings.cmake)
@@ -62,6 +69,9 @@ add_library(learnedindex STATIC
   src/two_layer_neural_net.cpp
   src/btree_index.cpp
   src/rmi.cpp
+  src/splus_tree.cpp
+  src/quantized_router.cpp
+  src/fast_rmi.cpp
 )
 add_library(LearnedIndex::learnedindex ALIAS learnedindex)
 
@@ -87,6 +97,19 @@ target_compile_options(learnedindex PUBLIC
   $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>)
 
 learnedindex_set_warnings(learnedindex)
+
+# SIMD configuration. PUBLIC because the kernels are inline in the headers,
+# so every consumer must compile them with the same definitions and flags.
+if(LEARNEDINDEX_FORCE_SCALAR)
+  target_compile_definitions(learnedindex PUBLIC LEARNEDINDEX_FORCE_SCALAR)
+endif()
+if(LEARNEDINDEX_ENABLE_AVX2)
+  if(MSVC)
+    target_compile_options(learnedindex PUBLIC /arch:AVX2)
+  else()
+    target_compile_options(learnedindex PUBLIC -mavx2)
+  endif()
+endif()
 
 # -----------------------------------------------------------------------------
 # Benchmark executable

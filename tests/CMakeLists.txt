@@ -26,6 +26,8 @@ add_executable(learnedindex_tests
   test_linear_regression.cpp
   test_indexes.cpp
   test_rmi.cpp
+  test_simd.cpp
+  test_phase2.cpp
 )
 target_link_libraries(learnedindex_tests PRIVATE
   LearnedIndex::learnedindex

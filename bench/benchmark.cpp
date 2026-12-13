@@ -14,12 +14,18 @@
 // so lookup() is a direct, inlinable call. One extra row runs the linear RMI
 // through the virtual IIndex interface, to measure the cost of dynamic
 // dispatch.
+//
+// Rows are grouped by phase. Phase 1 holds the faithful Java port. Phase 2
+// holds the memory-layout / SIMD / quantisation work. Indexes that offer
+// lookup_batch() get an extra "[batch]" row: the same queries answered 16 at
+// a time with software prefetching (a throughput measurement).
 // =============================================================================
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
@@ -38,6 +44,7 @@ struct Options {
   std::size_t num_keys = 5'000'000;     // --n
   std::size_t num_queries = 2'000'000;  // --queries
   std::size_t warmup = 1'000'000;       // --warmup
+  std::size_t repeats = 3;              // --repeats: timed passes, best one reported
   std::size_t rmi_stage2 = 10'000;      // stage-2 models in both RMIs
   std::size_t btree_order = 256;        // B+tree fan-out
   std::size_t nn_hidden = 16;           // NeuralRMI hidden units
@@ -105,16 +112,22 @@ void bench_one(Index& index, const std::string& label, li::KeyView keys,
   std::int64_t sink = 0;
   for (std::size_t i = 0; i < opt.warmup; ++i) sink ^= index.lookup(queries[i % q]);
 
-  // Step 4: the timed pass. Results are XOR-folded into `sink`, so no lookup
-  // can be removed as dead code.
-  const auto lookup_start = Clock::now();
-  for (std::size_t i = 0; i < q; ++i) sink ^= index.lookup(queries[i]);
-  const double ns_per_lookup = elapsed_ns(lookup_start) / static_cast<double>(q);
+  // Step 4: the timed passes. Results are XOR-folded into `sink`, so no
+  // lookup can be removed as dead code. The fastest of `repeats` passes is
+  // reported: the minimum is the least disturbed by other activity on the
+  // machine (interrupts, frequency changes, noisy neighbours in a VM).
+  double ns_per_lookup = 0.0;
+  for (std::size_t rep = 0; rep < opt.repeats; ++rep) {
+    const auto lookup_start = Clock::now();
+    for (std::size_t i = 0; i < q; ++i) sink ^= index.lookup(queries[i]);
+    const double ns = elapsed_ns(lookup_start) / static_cast<double>(q);
+    ns_per_lookup = (rep == 0) ? ns : std::min(ns_per_lookup, ns);
+  }
   do_not_optimize(sink);
 
   // Step 5: report one table row.
   const double mem_kb = static_cast<double>(index.memory_bytes()) / 1024.0;
-  std::printf(" %-34s | %12.2f | %14.2f | %12.1f\n", label.c_str(), build_ms, ns_per_lookup,
+  std::printf(" %-48s | %12.2f | %14.2f | %12.1f\n", label.c_str(), build_ms, ns_per_lookup,
               mem_kb);
 }
 
@@ -124,6 +137,47 @@ void bench_one(Index& index, li::KeyView keys, const std::vector<li::Key>& queri
                const std::vector<li::Position>& reference, const Options& opt) {
   bench_one(index, index.name(), keys, queries, reference, opt);
 }
+
+// ---------------------------------------------------------------------------
+// Batched variant: the index is already built (by bench_one). Queries are
+// answered through lookup_batch() in chunks, so the "ns per lookup" here is
+// amortised throughput, not single-query latency.
+// ---------------------------------------------------------------------------
+template <class Index>
+void bench_batch(const Index& index, li::KeyView /*keys*/, const std::vector<li::Key>& queries,
+                 const std::vector<li::Position>& reference, const Options& opt) {
+  const std::size_t q = queries.size();
+  const std::string label = index.name() + " [batch]";
+  std::vector<li::Position> out(q);
+
+  // Step 1: correctness of the batched path.
+  index.lookup_batch(queries.data(), q, out.data());
+  std::size_t mismatches = 0;
+  for (std::size_t i = 0; i < q; ++i) mismatches += static_cast<std::size_t>(out[i] != reference[i]);
+  if (mismatches > 0) {
+    std::fprintf(stderr, "  !! %s had %zu mismatches - TIMING BELOW IS UNRELIABLE\n",
+                 label.c_str(), mismatches);
+  }
+
+  // Step 2: warm-up (one partial pass), then the timed passes (best kept).
+  const std::size_t warm = std::min(opt.warmup, q);
+  index.lookup_batch(queries.data(), warm, out.data());
+  double ns_per_lookup = 0.0;
+  for (std::size_t rep = 0; rep < opt.repeats; ++rep) {
+    const auto start = Clock::now();
+    index.lookup_batch(queries.data(), q, out.data());
+    const double ns = elapsed_ns(start) / static_cast<double>(q);
+    ns_per_lookup = (rep == 0) ? ns : std::min(ns_per_lookup, ns);
+  }
+  do_not_optimize(out.data());
+  do_not_optimize(out[q / 2]);
+
+  const double mem_kb = static_cast<double>(index.memory_bytes()) / 1024.0;
+  std::printf(" %-48s | %12s | %14.2f | %12.1f\n", label.c_str(), "-", ns_per_lookup, mem_kb);
+}
+
+// Prints a group heading inside a dataset table.
+void section(const char* title) { std::printf(" -- %s\n", title); }
 
 // ---------------------------------------------------------------------------
 // Runs every index on one dataset.
@@ -141,13 +195,17 @@ void run_dataset(const char* name, const std::vector<li::Key>& keys, const Optio
   std::printf("------------------------------------------------------------\n");
   std::printf(" Dataset: %-12s   actual key count: %zu\n", name, keys.size());
   std::printf("------------------------------------------------------------\n");
-  std::printf(" %-34s | %12s | %14s | %12s\n", "Index", "Build (ms)", "Lookup (ns)",
+  std::printf(" %-48s | %12s | %14s | %12s\n", "Index", "Build (ms)", "Lookup (ns)",
               "Memory (KB)");
   std::printf("------------------------------------------------------------"
-              "------------------------------\n");
+              "--------------------------------------------\n");
 
   // One statically-typed run per index: each call is a separate template
   // instantiation with its own fully inlined hot loop.
+  li::NeuralStage1::Config nn_cfg;
+  nn_cfg.hidden_size = opt.nn_hidden;
+
+  section("Phase 1: faithful port");
   li::SortedArrayIndex sorted;
   bench_one(sorted, keys, queries, reference, opt);
 
@@ -160,8 +218,6 @@ void run_dataset(const char* name, const std::vector<li::Key>& keys, const Optio
   li::RecursiveModelIndex rmi(opt.rmi_stage2);
   bench_one(rmi, keys, queries, reference, opt);
 
-  li::NeuralStage1::Config nn_cfg;
-  nn_cfg.hidden_size = opt.nn_hidden;
   li::NeuralRMI nrmi(opt.rmi_stage2, nn_cfg);
   bench_one(nrmi, keys, queries, reference, opt);
 
@@ -171,10 +227,36 @@ void run_dataset(const char* name, const std::vector<li::Key>& keys, const Optio
       li::make_index<li::RecursiveModelIndex>(opt.rmi_stage2);
   bench_one(*rmi_virtual, rmi_virtual->name() + " [virtual]", keys, queries, reference, opt);
 
+  section("Phase 2: memory layout + SIMD + quantisation");
+  li::BranchlessSearchIndex branchless;
+  bench_one(branchless, keys, queries, reference, opt);
+
+  li::SPlusTree splus;
+  bench_one(splus, keys, queries, reference, opt);
+  bench_batch(splus, keys, queries, reference, opt);
+
+  li::FastLinearRMI fast_rmi(opt.rmi_stage2);
+  bench_one(fast_rmi, keys, queries, reference, opt);
+  bench_batch(fast_rmi, keys, queries, reference, opt);
+
+  li::FastNeuralRMI fast_nn(opt.rmi_stage2, nn_cfg);
+  bench_one(fast_nn, keys, queries, reference, opt);
+
+  li::FastNeuralRMIF32 fast_f32(opt.rmi_stage2, nn_cfg);
+  bench_one(fast_f32, keys, queries, reference, opt);
+
+  li::FastNeuralRMIW8A16 fast_w8(opt.rmi_stage2, nn_cfg);
+  bench_one(fast_w8, keys, queries, reference, opt);
+  bench_batch(fast_w8, keys, queries, reference, opt);
+
   // Error-bound statistics, read from the indexes already built above.
   std::printf("\n");
-  std::printf("   RMI(linear) bound stats: %s\n", rmi.error_stats().to_string().c_str());
-  std::printf("   NeuralRMI   bound stats: %s\n", nrmi.error_stats().to_string().c_str());
+  std::printf("   bound stats  RMI (P1)          %s\n", rmi.error_stats().to_string().c_str());
+  std::printf("                NeuralRMI (P1)    %s\n", nrmi.error_stats().to_string().c_str());
+  std::printf("                FastRMI           %s\n", fast_rmi.error_stats().to_string().c_str());
+  std::printf("                FastNeural f64    %s\n", fast_nn.error_stats().to_string().c_str());
+  std::printf("                FastNeural f32    %s\n", fast_f32.error_stats().to_string().c_str());
+  std::printf("                FastNeural w8a16  %s\n", fast_w8.error_stats().to_string().c_str());
   std::printf("\n");
 }
 
@@ -191,10 +273,11 @@ std::size_t parse_count(const char* flag, const char* text) {
 
 void print_usage(const char* argv0) {
   std::printf(
-      "Usage: %s [--n KEYS] [--queries Q] [--warmup W]\n"
+      "Usage: %s [--n KEYS] [--queries Q] [--warmup W] [--repeats R]\n"
       "  --n        keys per dataset            (default 5000000)\n"
       "  --queries  timed lookups per index     (default 2000000)\n"
-      "  --warmup   untimed warm-up lookups     (default 1000000)\n",
+      "  --warmup   untimed warm-up lookups     (default 1000000)\n"
+      "  --repeats  timed passes; best reported (default 3)\n",
       argv0);
 }
 
@@ -212,6 +295,8 @@ Options parse_args(int argc, char** argv) {
       opt.num_queries = parse_count(a, argv[++i]);
     } else if (std::strcmp(a, "--warmup") == 0 && has_value) {
       opt.warmup = parse_count(a, argv[++i]);
+    } else if (std::strcmp(a, "--repeats") == 0 && has_value) {
+      opt.repeats = parse_count(a, argv[++i]);
     } else {
       std::fprintf(stderr, "Unknown or incomplete argument: %s\n", a);
       print_usage(argv[0]);
@@ -250,9 +335,11 @@ int main(int argc, char** argv) {
   std::printf(" LearnedIndex benchmark (C++)\n");
   std::printf("   compiler / build:    %s / %s\n", compiler_string(), LEARNEDINDEX_BUILD_TYPE);
   std::printf("   target processor:    %s\n", LEARNEDINDEX_SYSTEM_PROCESSOR);
+  std::printf("   SIMD kernels:        %s\n", li::simd::isa_name());
   std::printf("   keys per dataset:    %zu\n", opt.num_keys);
   std::printf("   queries per measure: %zu\n", opt.num_queries);
   std::printf("   warmup lookups:      %zu\n", opt.warmup);
+  std::printf("   timed passes:        %zu (best reported)\n", opt.repeats);
   std::printf("   RMI stage-2 models:  %zu\n", opt.rmi_stage2);
   std::printf("   NN hidden size:      %zu\n", opt.nn_hidden);
   std::printf("   B+tree order:        %zu\n", opt.btree_order);

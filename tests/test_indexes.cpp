@@ -22,6 +22,10 @@ static_assert(li::is_index_v<li::BPlusTree>);
 static_assert(li::is_index_v<li::StdMapIndex>);
 static_assert(li::is_index_v<li::RecursiveModelIndex>);
 static_assert(li::is_index_v<li::NeuralRMI>);
+static_assert(li::is_index_v<li::BranchlessSearchIndex>);
+static_assert(li::is_index_v<li::SPlusTree>);
+static_assert(li::is_index_v<li::FastLinearRMI>);
+static_assert(li::is_index_v<li::FastNeuralRMIW8A16>);
 static_assert(!li::is_index_v<int>);
 
 namespace {
@@ -50,6 +54,19 @@ struct Factory<li::NeuralRMI> {
   }
 };
 
+// Phase-2 learned indexes: same small parameters as their Phase-1 versions.
+template <class Stage1>
+struct Factory<li::FastRMI<Stage1>> {
+  static li::FastRMI<Stage1> make() {
+    typename Stage1::Config cfg{};
+    if constexpr (!std::is_same_v<Stage1, li::LinearStage1>) {
+      cfg.epochs = 10;
+      cfg.train_samples = 4096;
+    }
+    return li::FastRMI<Stage1>(256, cfg);
+  }
+};
+
 // Reference answer: the position of `key` in `keys`, or kNotFound.
 li::Position oracle(const std::vector<li::Key>& keys, li::Key key) {
   const auto it = std::lower_bound(keys.begin(), keys.end(), key);
@@ -75,8 +92,12 @@ class IndexTest : public ::testing::Test {
   }
 };
 
-using IndexTypes = ::testing::Types<li::SortedArrayIndex, li::BPlusTree, li::StdMapIndex,
-                                    li::RecursiveModelIndex, li::NeuralRMI>;
+using IndexTypes =
+    ::testing::Types<li::SortedArrayIndex, li::BPlusTree, li::StdMapIndex, li::RecursiveModelIndex,
+                     li::NeuralRMI,
+                     // Phase 2
+                     li::BranchlessSearchIndex, li::SPlusTree, li::FastLinearRMI,
+                     li::FastNeuralRMI, li::FastNeuralRMIF32, li::FastNeuralRMIW8A16>;
 
 // Readable names in test output ("IndexTest/RMI.UniformKeys" instead of
 // "IndexTest/3.UniformKeys"). Passing a name generator also avoids an empty
@@ -89,6 +110,12 @@ struct IndexNames {
     if constexpr (std::is_same_v<T, li::StdMapIndex>) return "StdMap";
     if constexpr (std::is_same_v<T, li::RecursiveModelIndex>) return "RMI";
     if constexpr (std::is_same_v<T, li::NeuralRMI>) return "NeuralRMI";
+    if constexpr (std::is_same_v<T, li::BranchlessSearchIndex>) return "Branchless";
+    if constexpr (std::is_same_v<T, li::SPlusTree>) return "SPlusTree";
+    if constexpr (std::is_same_v<T, li::FastLinearRMI>) return "FastRMI";
+    if constexpr (std::is_same_v<T, li::FastNeuralRMI>) return "FastNeuralRMI";
+    if constexpr (std::is_same_v<T, li::FastNeuralRMIF32>) return "FastNeuralRMI_F32";
+    if constexpr (std::is_same_v<T, li::FastNeuralRMIW8A16>) return "FastNeuralRMI_W8A16";
     return "Unknown";
   }
 };
