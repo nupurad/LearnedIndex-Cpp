@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "learnedindex/detail/byte_io.h"
+
 namespace learnedindex {
 
 namespace {
@@ -135,6 +137,92 @@ void NeuralW8A16Stage1::train(KeyView keys, const Config& config) {
   for (std::size_t j = 0; j < h; ++j) w2q_[j] = quantize_int8(net.w2()[j], w2_scale_);
   output_dequant_ = w2_scale_ * s_h;
   b2q_ = static_cast<std::int64_t>(std::nearbyint(net.b2() / output_dequant_));
+}
+
+}  // namespace learnedindex
+
+// ---------------------------------------------------------------------------
+// Serialisation (Phase 4 model files)
+// ---------------------------------------------------------------------------
+namespace learnedindex {
+
+namespace {
+// A padded hidden width read from a file must be a positive multiple of the
+// SIMD padding and small enough for the kernels' accumulators.
+void check_padded(detail::ByteReader& in, std::uint64_t padded, std::uint64_t max) {
+  if (padded == 0 || padded % simd::kMlpPadding != 0 || padded > max) {
+    in.fail("invalid padded hidden size " + std::to_string(padded));
+  }
+}
+}  // namespace
+
+void NeuralF32Stage1::save(detail::ByteWriter& out) const {
+  out.put(static_cast<std::uint64_t>(padded_hidden_));
+  out.put_array(w1_.data(), padded_hidden_);
+  out.put_array(b1_.data(), padded_hidden_);
+  out.put_array(w2_.data(), padded_hidden_);
+  out.put(b2_);
+  out.put(input_min_);
+  out.put(input_scale_);
+  out.put(output_scale_);
+}
+
+void NeuralF32Stage1::load(detail::ByteReader& in) {
+  const std::uint64_t p = in.get_count(3 * sizeof(float));
+  check_padded(in, p, 1u << 16);
+  padded_hidden_ = static_cast<std::size_t>(p);
+  w1_.assign(padded_hidden_, 0.0f);
+  b1_.assign(padded_hidden_, 0.0f);
+  w2_.assign(padded_hidden_, 0.0f);
+  in.get_array(w1_.data(), padded_hidden_);
+  in.get_array(b1_.data(), padded_hidden_);
+  in.get_array(w2_.data(), padded_hidden_);
+  b2_ = in.get<float>();
+  input_min_ = in.get<double>();
+  input_scale_ = in.get<double>();
+  output_scale_ = in.get<double>();
+}
+
+void NeuralW8A16Stage1::save(detail::ByteWriter& out) const {
+  out.put(static_cast<std::uint64_t>(padded_hidden_));
+  out.put_array(w1q_.data(), padded_hidden_);
+  out.put_array(b1q_.data(), padded_hidden_);
+  out.put_array(w2q_.data(), padded_hidden_);
+  out.put(b2q_);
+  out.put(requant_);
+  out.put(output_dequant_);
+  out.put(w1_scale_);
+  out.put(w2_scale_);
+  out.put(input_min_);
+  out.put(input_scale_);
+  out.put(output_scale_);
+}
+
+void NeuralW8A16Stage1::load(detail::ByteReader& in) {
+  const std::uint64_t p = in.get_count(2 * sizeof(std::int8_t) + sizeof(std::int32_t));
+  check_padded(in, p, simd::kMaxW8A16Hidden);
+  padded_hidden_ = static_cast<std::size_t>(p);
+  w1q_.assign(padded_hidden_, 0);
+  b1q_.assign(padded_hidden_, 0);
+  w2q_.assign(padded_hidden_, 0);
+  in.get_array(w1q_.data(), padded_hidden_);
+  in.get_array(b1q_.data(), padded_hidden_);
+  in.get_array(w2q_.data(), padded_hidden_);
+  // The int32 overflow guarantees of the kernel rely on these bounds, so a
+  // file that violates them is rejected rather than trusted.
+  for (std::size_t j = 0; j < padded_hidden_; ++j) {
+    if (w1q_[j] < -127 || w2q_[j] < -127) in.fail("int8 weight -128 is not allowed");
+    if (b1q_[j] < -kBiasLimit || b1q_[j] > kBiasLimit) in.fail("layer-1 bias out of range");
+  }
+  b2q_ = in.get<std::int64_t>();
+  requant_ = in.get<float>();
+  if (!(requant_ > 0.0f) || !std::isfinite(requant_)) in.fail("invalid requantisation scale");
+  output_dequant_ = in.get<double>();
+  w1_scale_ = in.get<double>();
+  w2_scale_ = in.get<double>();
+  input_min_ = in.get<double>();
+  input_scale_ = in.get<double>();
+  output_scale_ = in.get<double>();
 }
 
 }  // namespace learnedindex

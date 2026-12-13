@@ -138,6 +138,25 @@ void TwoLayerNeuralNet::train(const Key* xs, const Position* ys, std::size_t n, 
   }
 }
 
+TwoLayerNeuralNet TwoLayerNeuralNet::from_parameters(std::vector<double> w1, std::vector<double> b1,
+                                                     std::vector<double> w2, double b2,
+                                                     double input_min, double input_scale,
+                                                     double output_scale) {
+  if (w1.size() != b1.size() || w1.size() != w2.size()) {
+    throw std::invalid_argument("from_parameters: w1, b1 and w2 must have equal length");
+  }
+  TwoLayerNeuralNet net;
+  net.hidden_size_ = w1.size();
+  net.w1_ = std::move(w1);
+  net.b1_ = std::move(b1);
+  net.w2_ = std::move(w2);
+  net.b2_ = b2;
+  net.input_min_ = input_min;
+  net.input_scale_ = input_scale;
+  net.output_scale_ = output_scale;
+  return net;
+}
+
 std::size_t TwoLayerNeuralNet::memory_bytes() const noexcept {
   return sizeof(*this) +
          (w1_.capacity() + b1_.capacity() + w2_.capacity()) * sizeof(double);

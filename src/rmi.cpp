@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "learnedindex/detail/byte_io.h"
 #include "learnedindex/java_random.h"
 
 namespace learnedindex {
@@ -81,6 +82,53 @@ TwoLayerNeuralNet train_neural_router(KeyView keys, const NeuralStage1::Config& 
 }
 
 }  // namespace detail
+
+// ---- serialisation of the stage-1 policies (Phase 4 model files) ----------
+
+namespace {
+// Upper bound on a hidden layer read from a file: rejects absurd values
+// before any allocation happens.
+constexpr std::uint64_t kMaxHiddenInFile = 1u << 16;
+}  // namespace
+
+void LinearStage1::save(detail::ByteWriter& out) const {
+  out.put(model_.slope());
+  out.put(model_.intercept());
+  out.put(static_cast<std::uint64_t>(model_.sample_count()));
+}
+
+void LinearStage1::load(detail::ByteReader& in) {
+  const auto slope = in.get<double>();
+  const auto intercept = in.get<double>();
+  const auto count = in.get<std::uint64_t>();
+  model_ = LinearRegression(slope, intercept, static_cast<std::size_t>(count));
+}
+
+void NeuralStage1::save(detail::ByteWriter& out) const {
+  out.put(static_cast<std::uint64_t>(net_.hidden_size()));
+  out.put_array(net_.w1().data(), net_.hidden_size());
+  out.put_array(net_.b1().data(), net_.hidden_size());
+  out.put_array(net_.w2().data(), net_.hidden_size());
+  out.put(net_.b2());
+  out.put(net_.input_min());
+  out.put(net_.input_scale());
+  out.put(net_.output_scale());
+}
+
+void NeuralStage1::load(detail::ByteReader& in) {
+  const std::uint64_t h = in.get_count(3 * sizeof(double));
+  if (h == 0 || h > kMaxHiddenInFile) in.fail("invalid hidden size " + std::to_string(h));
+  std::vector<double> w1(h), b1(h), w2(h);
+  in.get_array(w1.data(), h);
+  in.get_array(b1.data(), h);
+  in.get_array(w2.data(), h);
+  const auto b2 = in.get<double>();
+  const auto input_min = in.get<double>();
+  const auto input_scale = in.get<double>();
+  const auto output_scale = in.get<double>();
+  net_ = TwoLayerNeuralNet::from_parameters(std::move(w1), std::move(b1), std::move(w2), b2,
+                                            input_min, input_scale, output_scale);
+}
 
 void NeuralStage1::train(KeyView keys, const Config& config) {
   std::vector<Key> xs;

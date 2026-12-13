@@ -28,8 +28,16 @@ routers. **Phase 3** adds the Linux systems layer:
 - a callgrind tool for simulated per-lookup cache misses.
 
 It also answers a question Phase 1 left open: why `std::map` was slower
-than Java's `TreeMap`. Every earlier structure is kept as a baseline, so
-each optimisation has a measured before/after.
+than Java's `TreeMap`. **Phase 4** makes the index deployable like an
+on-device ML model:
+- a versioned, checksummed binary model file, loaded zero-copy with
+  `mmap`;
+- a stable C API in a shared library that exports only `li_*` symbols;
+- multithreaded lookups;
+- a parallel training build that is bit-identical to the serial one.
+
+Every earlier structure is kept as a baseline, so each optimisation has a
+measured before/after.
 
 ## What's in here
 
@@ -52,13 +60,20 @@ each optimisation has a measured before/after.
 | `include/learnedindex/sys/cpu.h`, `src/sys/cpu.cpp` | **Phase 3.** Affinity, fastest-core detection (cpufreq), pinning, `getrusage` per-thread usage. |
 | `include/learnedindex/sys/huge_pages.h`, `src/sys/huge_pages.cpp` | **Phase 3.** 2 MB-aligned `mmap` + `MADV_HUGEPAGE` allocator, and `/proc/self/smaps` check of what the kernel granted. |
 | `include/learnedindex/arena_map_index.h` | **Phase 3.** `std::pmr::map` in a bump arena (no malloc headers), for the std::map / TreeMap investigation. |
+| `include/learnedindex/deployed_index.h`, `src/deployed_index.cpp` | **Phase 4.** Runtime-typed FastRMI (`std::variant` of the four routers): build, `save()`, zero-copy `load()`. |
+| `include/learnedindex/model_file.h` | **Phase 4.** The `.lim` model-file format (byte-level layout documented in the header), save/load options. |
+| `include/learnedindex/c_api.h`, `src/c_api.cpp` | **Phase 4.** Stable C API: opaque handles, status codes, thread-local error messages, versioned structs. Built as `liblearnedindex_c.so`. |
+| `include/learnedindex/parallel.h` | **Phase 4.** `parallel_for` / `parallel_lookup` on `std::thread`, with optional pinning and exception propagation. |
+| `include/learnedindex/sys/mapped_file.h`, `detail/crc32c.h`, `detail/byte_io.h`, `errors.h` | **Phase 4.** `mmap` wrapper, CRC-32C (hardware or slicing-by-8), bounds-checked readers, typed file errors. |
+| `examples/c_api_example.c` | **Phase 4.** End-to-end use of the C API from plain C11 (also a CTest test). |
+| `cmake/learnedindex_c.map`, `cmake/CheckExports.cmake` | **Phase 4.** Linker version script, and a test that only `li_*` symbols are exported. |
 | `tools/callgrind_lookup.sh` | **Phase 3.** Simulated per-lookup cache/branch misses where hardware counters are unavailable. |
 | `tools/treemap_experiment/TreeMapLayout.java` | **Phase 3.** Java-side harness for the TreeMap experiment (not part of the library). |
 | `include/learnedindex/java_random.h`, `src/java_random.cpp` | Bit-exact port of `java.util.Random`. |
 | `include/learnedindex/detail/fdlibm.h`, `src/fdlibm.cpp` | Port of fdlibm `log`/`exp` (Java's `StrictMath`), needed for exact gaussians. |
 | `include/learnedindex/data_generator.h`, `src/data_generator.cpp` | Synthetic keys: sequential, uniform, lognormal; query streams. |
 | `bench/benchmark.cpp` | `li_bench`: build/lookup/memory benchmark with cross-checking. |
-| `tests/` | GoogleTest suite (153 tests), run through CTest. |
+| `tests/` | GoogleTest suite + C example + export check (176 tests), run through CTest. |
 
 ## Architecture: how the RMI works
 
@@ -151,6 +166,31 @@ ctest --preset debug-asan`. Without presets:
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 ```
 
+Using the C API (`liblearnedindex_c`, built by default):
+
+```c
+#include "learnedindex/c_api.h"
+
+li_build_config cfg;
+li_build_config_init(&cfg);                     /* versioned struct: always init */
+cfg.router = LI_ROUTER_NEURAL_W8A16;
+cfg.threads = 4;
+
+li_index* idx = NULL;
+if (li_index_build(keys, n, &cfg, &idx) != LI_OK) {
+  fprintf(stderr, "%s\n", li_last_error());   /* per-thread error message */
+}
+li_index_save(idx, "keys.lim", 1);              /* self-contained model file */
+li_index_free(idx);
+
+li_index_load("keys.lim", NULL, &idx);           /* mmap: O(1), zero-copy */
+li_index_lookup_batch(idx, queries, q, positions, 4);
+```
+
+See `examples/c_api_example.c` for a complete program. With CMake:
+`find_package(LearnedIndex)` then link `LearnedIndex::learnedindex_c` (C)
+or `LearnedIndex::learnedindex` (C++, static).
+
 `li_bench` options added in Phase 3:
 
 ```bash
@@ -158,6 +198,7 @@ li_bench --cpu 7            # pin to CPU 7 (default: fastest core, auto-detected
 li_bench --no-pin           # let the scheduler move the thread
 li_bench --no-counters      # skip perf_event_open
 li_bench --dataset uniform --only 'S+Tree*'   # one dataset, rows matching a glob
+li_bench --only deployment --threads 4         # Phase-4 deployment section only
 
 # Simulated cache/branch misses per lookup (needs valgrind; ~1 min per row)
 tools/callgrind_lookup.sh build/release/li_bench uniform 'std::map'
@@ -424,6 +465,93 @@ Takeaway: for pointer-based structures, the allocator and the allocation
 order dominate lookup time. This is the same lesson as Phase 2's S+tree,
 learned from the other direction.
 
+## Phase 4: edge deployment
+
+### What was added
+
+- **Model file (`.lim`).** It contains:
+  - a 64-byte header (magic, format version, router kind, counts, the
+    key-array CRC);
+  - a section table;
+  - 64-byte-aligned sections: META (training config and statistics),
+    ROUTER (stage-1 parameters, written by each router), STAGE2 (the
+    32-byte records exactly as they sit in memory) and, optionally, KEYS.
+
+  Every section and the header+table carry a CRC-32C. The byte-level
+  layout is documented in `include/learnedindex/model_file.h`.
+- **Zero-copy load.** `DeployedIndex::load` maps the file with `mmap`
+  (`MADV_RANDOM`), validates every offset and size against the file size,
+  then uses the stage-2 table and keys *in place*. Nothing is copied, and
+  the index keeps the mapping alive through a `shared_ptr`. Startup is
+  O(1) in the model size, and processes serving the same file share its
+  pages.
+- **Model-only files.** These omit the keys (313 KB instead of 7.9 MB at
+  1M keys), like a QNN context binary that ships without the data. The
+  application supplies the keys at load time, and they are checked against
+  the stored CRC-32C fingerprint.
+- **Deterministic bytes.** Padding is written explicitly as zeros, so the
+  same model always produces the same file. Files built on AArch64 (NEON or
+  scalar) and on x86-64 (Clang, or GCC with AVX2) have the same SHA-256.
+- **C API** (`liblearnedindex_c.so.0`), in the style of QNN/Genie:
+  - opaque `li_index*` handles and `li_status` codes;
+  - `li_last_error()` per thread;
+  - versioned structs (`struct_size` plus `*_init()`);
+  - enums carried as fixed-width `uint32_t` in structs;
+  - no exception ever crosses the boundary.
+
+  A linker version script exports exactly the 12 `li_*` symbols (under
+  symbol version `LEARNEDINDEX_C_0`) and hides every C++ and STL symbol.
+  A CTest test enforces this with `nm`.
+- **Parallel build.** Routing, bucketing (per-thread histograms, then a
+  stable scatter) and the stage-2 fits run on N threads. The resulting
+  model is **bit-identical for any thread count** (tested). Stage-1 SGD
+  stays serial: reordering its floating-point sums would change the model.
+- **Multithreaded lookups.** `parallel_lookup` splits queries into
+  contiguous chunks on pinned threads, each using the software-pipelined
+  batch path. Indexes are immutable, so readers need no locks;
+  ThreadSanitizer runs over all of it.
+
+### Results
+
+`li_bench --only deployment`, NEON, W8A16 router unless noted, best of 3.
+
+| | 1M keys | 10M keys |
+| --- | ---: | ---: |
+| Build, FastRMI linear, 1 / 2 / 4 threads | 15.1 / 9.2 / 7.5 ms | 152 / 108 / 80 ms |
+| Build, FastRMI W8A16, 1 / 4 threads | 121 / 114 ms | 294 / 162 ms |
+| Model file: with keys / model-only | 7.94 MB / 313 KB | 76.6 MB / 313 KB |
+| Save (atomic write + rename) | 9.4 ms | 109 ms |
+| **Load: `mmap`, no verification** | **0.006 ms** | **0.005 ms** |
+| Load: `mmap` + CRC-32C of every section | 3.7 ms | 35 ms |
+| Load: read + copy + CRC-32C | 4.6 ms | 52 ms |
+| Lookups/s, batched, 1 / 2 / 4 threads (uniform) | 80 / 175 / 301 M | 31 / 63 / 111 M |
+
+Findings:
+
+- **Loading is free.** A mapped model is ready in ~6 µs at any size,
+  ~20,000x faster than retraining the neural RMI (115 ms). Integrity
+  checking is the real cost: CRC-32C reads every byte, at ~2.2 GB/s with
+  the portable slicing-by-8 code. `-march=armv8-a+crc` (or any Apple
+  Silicon / SSE4.2 target) switches to the hardware CRC instructions.
+- **Lookups scale almost linearly.** Throughput reaches 3.6-3.9x on 4
+  threads for all three datasets (sequential keys: 127 → 490 M lookups/s).
+  The index is read-only and each thread writes a disjoint output range,
+  so there is no sharing to contend on.
+- **The build scales about 2x, as Amdahl's law predicts.** The stage-1
+  linear fit (~4 ms per 1M keys, one division per key) and input validation
+  are serial by design. Zero-filling 16 bytes/key of scratch space used to
+  be serial too, until those arrays became uninitialised allocations whose
+  first-touch page faults happen inside the parallel loops.
+- **A pitfall the benchmark exposed.** A thread pinned to one core passes
+  that single-CPU affinity mask to every thread it creates. The first
+  version of this benchmark ran all "4" build threads on one core (no
+  speed-up at all). `li_bench` now widens the mask around the build
+  (`sys::set_thread_affinity`) and pins lookup workers explicitly.
+- **UBSan caught an ABI bug.** A C caller may put any integer in an enum
+  field, but in C++ loading an out-of-range enum is undefined behaviour,
+  and C enum sizes are compiler-dependent. Struct fields that carry enum
+  values are therefore `uint32_t`.
+
 ## Verification
 
 The tests pin the C++ results to values captured from the original Java
@@ -472,6 +600,23 @@ Phase 3 adds tests for:
 
 The full suite passes under ASan + UBSan and under ThreadSanitizer.
 
+Phase 4 adds tests for:
+- save/load round trips for all four routers, including zero-copy;
+- byte-identical files (save twice; load and re-save);
+- model-only files with missing or mismatched keys;
+- version, magic and header checks;
+- **every single-byte corruption** of a model file (each one is detected
+  unless it falls in unused padding);
+- **every truncation length**;
+- unchecked loads of corrupt files never reading out of bounds (under
+  ASan);
+- CRC-32C against the standard check value and the portable
+  implementation;
+- a parallel build identical to the serial one for 2, 3, 4 and 8 threads;
+- parallel lookups, exception propagation, and 8 concurrent readers;
+- the C API's status codes and per-thread error messages, plus a plain-C
+  end-to-end example and the exported-symbol check.
+
 Every index is also tested with all hits, mostly-miss queries, tiny inputs
 (1 to 9 keys), the full int64 range, duplicate keys and invalid input. The
 suite passes under AddressSanitizer + UndefinedBehaviorSanitizer with
@@ -484,7 +629,7 @@ suite passes under AddressSanitizer + UndefinedBehaviorSanitizer with
 | 1 | C++17 port, CMake library + presets, GoogleTest/CTest, templated benchmark, exact memory accounting, bit-exact Java parity | **done** |
 | 2 | Memory layout and SIMD: pointer-free cache-aligned S+tree, aligned stage-2 records, branchless search, prefetching and batched lookups, ARM NEON / x86 AVX2 kernels, float32 and W8A16 quantised routers | **done** |
 | 3 | Linux: `perf_event_open` counters per lookup (getrusage fallback, callgrind tool), CPU pinning to the fastest core, 2 MB transparent huge pages, sanitizer presets, std::map vs TreeMap investigation | **done** |
-| 4 | Edge deployment: versioned binary model format loaded zero-copy with `mmap`, `extern "C"` API, multithreaded lookups and parallel training | planned |
+| 4 | Edge deployment: versioned, checksummed model file loaded zero-copy with `mmap`, C API shared library (only `li_*` exported), deterministic parallel build, multithreaded lookups | **done** |
 | 5 | Platform and CI: Android NDK arm64-v8a preset, GitHub Actions (x86-64 + arm64, GCC + Clang), clang-format / clang-tidy | planned |
 
 ## Reference

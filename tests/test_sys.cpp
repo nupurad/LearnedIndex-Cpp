@@ -46,12 +46,7 @@ TEST(Cpu, PinningMovesTheThreadAndCanBeUndone) {
   EXPECT_EQ(sys::current_cpu(), target);
   EXPECT_EQ(sys::allowed_cpus(), std::vector<int>{target});
   // Restore the original mask so later tests are unaffected.
-  // (Re-pinning to each CPU in turn is not needed: setting one CPU at a
-  // time cannot widen the mask, so widen it directly.)
-  cpu_set_t set;
-  CPU_ZERO(&set);
-  for (const int c : cpus) CPU_SET(static_cast<std::size_t>(c), &set);
-  ASSERT_EQ(sched_setaffinity(0, sizeof set, &set), 0);
+  ASSERT_TRUE(sys::set_thread_affinity(cpus, &err)) << err;
   EXPECT_EQ(sys::allowed_cpus(), cpus);
 }
 #endif

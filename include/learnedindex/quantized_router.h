@@ -65,6 +65,10 @@ class NeuralF32Stage1 {
 
   static std::string name(std::size_t num_stage2, const Config& config);
 
+  // Model-file serialisation (Phase 4).
+  void save(detail::ByteWriter& out) const;
+  void load(detail::ByteReader& in);
+
  private:
   AlignedVector<float> w1_, b1_, w2_;  // padded_hidden_ entries each
   float b2_ = 0.0f;
@@ -113,6 +117,10 @@ class NeuralW8A16Stage1 {
   }
 
   static std::string name(std::size_t num_stage2, const Config& config);
+
+  // Model-file serialisation (Phase 4).
+  void save(detail::ByteWriter& out) const;
+  void load(detail::ByteReader& in);
 
   // Quantisation parameters, exposed for tests and diagnostics.
   double w1_scale() const noexcept { return w1_scale_; }

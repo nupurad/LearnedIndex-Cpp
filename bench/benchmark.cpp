@@ -20,7 +20,10 @@
 //   Phase 2  memory layout / SIMD / quantisation (with "[batch]" rows: 16
 //            queries at a time with software prefetching, i.e. throughput);
 //   Phase 3  Linux: the same structures on 2 MB transparent huge pages, and
-//            the std::map node-layout experiment.
+//            the std::map node-layout experiment;
+//   Phase 4  deployment: multithreaded (deterministic) build, model file
+//            size / save / load (mmap vs copy, with and without CRC
+//            verification), and multithreaded lookup throughput.
 //
 // Phase 3 also makes the run itself more trustworthy and explainable:
 //   * the process pins itself to the fastest CPU core (--cpu N / --no-pin);
@@ -38,10 +41,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "learnedindex/detail/crc32c.h"
 #include "learnedindex/learnedindex.h"
 
 namespace li = learnedindex;
@@ -72,6 +77,8 @@ struct Options {
   bool counters = true;                 // --no-counters disables perf_event
   std::string only;                     // --only PATTERN: run matching rows only
   std::string dataset;                  // --dataset NAME: run one dataset only
+  std::size_t max_threads = 0;          // --threads N (0 = all allowed CPUs)
+  std::vector<int> cpus;                // CPUs allowed at start-up (before pinning)
 };
 
 // ---------------------------------------------------------------------------
@@ -300,6 +307,146 @@ std::string thp_report(const void* p, std::size_t bytes) {
 }
 
 // ---------------------------------------------------------------------------
+// Phase 4: deployment measurements for one dataset.
+// ---------------------------------------------------------------------------
+
+// Best-of-`reps` wall time of fn(), in milliseconds.
+template <class Fn>
+double best_ms(int reps, Fn&& fn) {
+  double best = 0.0;
+  for (int r = 0; r < reps; ++r) {
+    const auto t = Clock::now();
+    fn();
+    const double ms = elapsed_ns(t) / 1e6;
+    best = (r == 0) ? ms : std::min(best, ms);
+  }
+  return best;
+}
+
+// True when two FastRMIs hold the same stage-2 models (padding ignored).
+template <class Rmi>
+bool same_model(const Rmi& a, const Rmi& b) {
+  for (std::size_t m = 0; m < a.num_stage2_models(); ++m) {
+    const auto& x = a.stage2_data()[m];
+    const auto& y = b.stage2_data()[m];
+    if (std::memcmp(&x.slope, &y.slope, sizeof x.slope) != 0 ||
+        std::memcmp(&x.intercept, &y.intercept, sizeof x.intercept) != 0 ||
+        x.min_error != y.min_error || x.max_error != y.max_error) {
+      return false;
+    }
+  }
+  return a.error_stats().to_string() == b.error_stats().to_string();
+}
+
+// Thread counts to sweep: 1, 2, 4, ... up to the limit (and the limit itself).
+std::vector<std::size_t> thread_sweep(std::size_t limit) {
+  std::vector<std::size_t> out;
+  for (std::size_t t = 1; t < limit; t *= 2) out.push_back(t);
+  out.push_back(limit);
+  return out;
+}
+
+void run_deployment(const char* dataset, const std::vector<li::Key>& keys,
+                    const std::vector<li::Key>& queries, const std::vector<li::Position>& reference,
+                    const Options& opt) {
+  const std::size_t max_t = opt.max_threads > 0 ? opt.max_threads : opt.cpus.size();
+  const std::vector<std::size_t> sweep = thread_sweep(std::max<std::size_t>(1, max_t));
+  std::printf("\n -- Phase 4: deployment (parallel build, model file, mmap, threads)\n");
+
+  // The main thread is pinned to one core, and threads it creates inherit
+  // that one-CPU mask. Widen it to every allowed CPU for the build sweep
+  // (re-pinned at the end), or all build threads would share a single core.
+  sys::set_thread_affinity(opt.cpus);
+  const int main_cpu = opt.pin ? (opt.cpu >= 0 ? opt.cpu : sys::fastest_cpu()) : -1;
+
+  // ---- 1. Parallel build: time per thread count, and identical models ------
+  std::string line = "   build, FastRMI linear:  ";
+  li::FastLinearRMI reference_model(opt.rmi_stage2);
+  bool identical = true;
+  char buf[96];
+  for (const std::size_t t : sweep) {
+    li::FastLinearRMI m(opt.rmi_stage2);
+    const double ms = best_ms(3, [&] { m.build(keys, t); });
+    if (t == 1) {
+      reference_model.build(keys, 1);
+    } else {
+      identical = identical && same_model(reference_model, m);
+    }
+    std::snprintf(buf, sizeof buf, "%zuT %.1f ms   ", t, ms);
+    line += buf;
+  }
+  std::printf("%s(models identical: %s)\n", line.c_str(), identical ? "yes" : "NO");
+
+  li::NeuralStage1::Config nn_cfg;
+  nn_cfg.hidden_size = opt.nn_hidden;
+  li::FastNeuralRMIW8A16 w8_1(opt.rmi_stage2, nn_cfg), w8_n(opt.rmi_stage2, nn_cfg);
+  const double w8_ms_1 = best_ms(1, [&] { w8_1.build(keys, 1); });
+  const double w8_ms_n = best_ms(1, [&] { w8_n.build(keys, sweep.back()); });
+  std::printf("   build, FastRMI w8a16:   1T %.1f ms   %zuT %.1f ms   (models identical: %s; "
+              "router SGD is serial)\n",
+              w8_ms_1, sweep.back(), w8_ms_n, same_model(w8_1, w8_n) ? "yes" : "NO");
+  if (main_cpu >= 0) sys::pin_current_thread(main_cpu);  // back to the timing core
+
+  // ---- 2. Model file: size and save time ------------------------------------
+  li::DeployedIndex::BuildConfig cfg;
+  cfg.router = li::RouterKind::kNeuralW8A16;
+  cfg.num_stage2 = opt.rmi_stage2;
+  cfg.neural = nn_cfg;
+  cfg.threads = sweep.back();
+  const li::DeployedIndex deployed = li::DeployedIndex::build(keys, cfg);
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path();
+  const std::string with_keys = (dir / (std::string("li_bench_") + dataset + ".lim")).string();
+  const std::string model_only = (dir / (std::string("li_bench_") + dataset + "_model.lim")).string();
+  li::SaveOptions no_keys;
+  no_keys.include_keys = false;
+  const double save_ms = best_ms(3, [&] { deployed.save(with_keys); });
+  deployed.save(model_only, no_keys);
+  std::printf("   model file (w8a16):     %.2f MB with keys, %.1f KB model-only;  save %.2f ms\n",
+              static_cast<double>(fs::file_size(with_keys)) / (1 << 20),
+              static_cast<double>(fs::file_size(model_only)) / 1024.0, save_ms);
+
+  // ---- 3. Load: mmap vs read+copy, with and without CRC verification -------
+  li::LoadOptions mmap_fast;
+  mmap_fast.verify_checksums = false;
+  li::LoadOptions mmap_verify;  // defaults: mmap + verify
+  li::LoadOptions copy_verify;
+  copy_verify.use_mmap = false;
+  const double load_mmap = best_ms(5, [&] { (void)li::DeployedIndex::load(with_keys, mmap_fast); });
+  const double load_mmap_crc = best_ms(5, [&] { (void)li::DeployedIndex::load(with_keys, mmap_verify); });
+  const double load_copy_crc = best_ms(5, [&] { (void)li::DeployedIndex::load(with_keys, copy_verify); });
+  std::printf("   load:                   mmap %.3f ms | mmap + CRC-32C %.2f ms | read + copy + CRC %.2f ms"
+              "   (CRC: %s)\n",
+              load_mmap, load_mmap_crc, load_copy_crc, li::detail::crc32c_implementation());
+
+  // ---- 4. Multithreaded lookup throughput on the loaded (mapped) model -----
+  const li::DeployedIndex loaded = li::DeployedIndex::load(with_keys, mmap_fast);
+  std::vector<li::Position> out(queries.size());
+  loaded.lookup_batch(queries.data(), queries.size(), out.data(), 1);
+  const bool correct = std::equal(out.begin(), out.end(), reference.begin());
+  line = "   lookups/s (batched):    ";
+  double one_thread = 0.0;
+  for (const std::size_t t : sweep) {
+    const double ms = best_ms(static_cast<int>(opt.repeats), [&] {
+      loaded.lookup_batch(queries.data(), queries.size(), out.data(), t, opt.cpus);
+    });
+    const double mops = static_cast<double>(queries.size()) / (ms * 1e3);  // millions/s
+    if (t == 1) one_thread = mops;
+    std::snprintf(buf, sizeof buf, "%zuT %.0f M  ", t, mops);
+    line += buf;
+  }
+  const double last = static_cast<double>(queries.size()) /
+                      (best_ms(static_cast<int>(opt.repeats), [&] {
+                         loaded.lookup_batch(queries.data(), queries.size(), out.data(), sweep.back(), opt.cpus);
+                       }) * 1e3);
+  std::printf("%s(%.1fx on %zu threads; loaded model correct: %s)\n", line.c_str(),
+              last / one_thread, sweep.back(), correct ? "yes" : "NO");
+
+  fs::remove(with_keys);
+  fs::remove(model_only);
+}
+
+// ---------------------------------------------------------------------------
 // Runs every index on one dataset.
 // ---------------------------------------------------------------------------
 void run_dataset(const char* name, const std::vector<li::Key>& keys, const Options& opt,
@@ -413,6 +560,9 @@ void run_dataset(const char* name, const std::vector<li::Key>& keys, const Optio
     std::printf("                S+tree nodes:        %s\n",
                 thp_report(splus_huge.data(), splus_huge.memory_bytes()).c_str());
   }
+  if (opt.only.empty() || glob_match(opt.only.c_str(), "deployment")) {
+    run_deployment(name, keys, queries, reference, opt);
+  }
   if (!perf) {
     std::printf("   kernel usage during all timed passes: %ld minor / %ld major page faults, "
                 "%ld involuntary / %ld voluntary context switches\n",
@@ -444,7 +594,8 @@ void print_usage(const char* argv0) {
       "  --no-pin         do not pin the benchmark thread\n"
       "  --no-counters    do not read hardware counters\n"
       "  --only PATTERN   run only rows whose label matches PATTERN ('*' = wildcard)\n"
-      "  --dataset NAME   run only sequential | uniform | lognormal\n",
+      "  --dataset NAME   run only sequential | uniform | lognormal\n"
+      "  --threads N      max threads for the Phase-4 sweep (default: all allowed CPUs)\n",
       argv0);
 }
 
@@ -474,6 +625,8 @@ Options parse_args(int argc, char** argv) {
       opt.only = argv[++i];
     } else if (std::strcmp(a, "--dataset") == 0 && has_value) {
       opt.dataset = argv[++i];
+    } else if (std::strcmp(a, "--threads") == 0 && has_value) {
+      opt.max_threads = parse_count(a, argv[++i]);
     } else {
       std::fprintf(stderr, "Unknown or incomplete argument: %s\n", a);
       print_usage(argv[0]);
@@ -499,7 +652,10 @@ const char* compiler_string() {
 }  // namespace
 
 int main(int argc, char** argv) {
-  const Options opt = parse_args(argc, argv);
+  Options opt = parse_args(argc, argv);
+  // Remember every CPU we may use BEFORE pinning the main thread: worker
+  // threads of the Phase-4 sweep are spread over these.
+  opt.cpus = sys::allowed_cpus();
 
 #ifndef LEARNEDINDEX_BUILD_TYPE
 #define LEARNEDINDEX_BUILD_TYPE "unknown"

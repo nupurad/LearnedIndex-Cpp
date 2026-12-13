@@ -38,6 +38,12 @@ int fastest_cpu();
 // returns false and, if `error` is non-null, a reason.
 bool pin_current_thread(int cpu, std::string* error = nullptr);
 
+// Allows the calling thread to run on any of `cpus`. Note: threads created
+// afterwards INHERIT this mask. A thread pinned to one core that then spawns
+// workers gets all of them on that single core, so widen the mask first
+// (li_bench does this around its parallel build).
+bool set_thread_affinity(const std::vector<int>& cpus, std::string* error = nullptr);
+
 // CPU the calling thread is executing on right now, or -1 if unknown.
 int current_cpu();
 

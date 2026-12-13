@@ -58,26 +58,37 @@ int fastest_cpu() {
   return best;
 }
 
-bool pin_current_thread(int cpu, std::string* error) {
+bool set_thread_affinity(const std::vector<int>& cpus, std::string* error) {
 #if defined(__linux__)
-  if (cpu < 0 || cpu >= CPU_SETSIZE) {
-    if (error) *error = "CPU index out of range";
+  if (cpus.empty()) {
+    if (error) *error = "empty CPU list";
     return false;
   }
-  // A mask with exactly one CPU set: the scheduler may run us only there.
+  // Build the mask: the scheduler may run this thread only on these CPUs.
   cpu_set_t set;
   CPU_ZERO(&set);
-  CPU_SET(static_cast<std::size_t>(cpu), &set);
+  for (const int cpu : cpus) {
+    if (cpu < 0 || cpu >= CPU_SETSIZE) {
+      if (error) *error = "CPU index out of range";
+      return false;
+    }
+    CPU_SET(static_cast<std::size_t>(cpu), &set);
+  }
   if (sched_setaffinity(0, sizeof set, &set) != 0) {
     if (error) *error = std::strerror(errno);
     return false;
   }
   return true;
 #else
-  (void)cpu;
-  if (error) *error = "thread pinning is not supported on this OS";
+  (void)cpus;
+  if (error) *error = "thread affinity is not supported on this OS";
   return false;
 #endif
+}
+
+bool pin_current_thread(int cpu, std::string* error) {
+  // A mask with exactly one CPU set.
+  return set_thread_affinity({cpu}, error);
 }
 
 int current_cpu() {

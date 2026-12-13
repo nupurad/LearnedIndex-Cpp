@@ -1,0 +1,9 @@
+/* Linker version script for liblearnedindex_c (ELF: Linux, Android).
+ * Exports exactly the li_* C API under a symbol version, and makes every
+ * other symbol (all C++ code, STL instantiations) local to the library. */
+LEARNEDINDEX_C_0 {
+  global:
+    li_*;
+  local:
+    *;
+};

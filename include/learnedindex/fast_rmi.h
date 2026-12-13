@@ -28,12 +28,23 @@
 //
 // Template parameter Stage1 is any stage-1 policy: LinearStage1,
 // NeuralStage1 (double), NeuralF32Stage1 or NeuralW8A16Stage1.
+//
+// Phase 4 additions:
+//  6. Multithreaded, deterministic build: routing, bucketing and the stage-2
+//     fits run on N threads, and the result is bit-identical to the
+//     single-threaded build (tested). Stage-1 SGD stays sequential: it is
+//     inherently serial, and reordering its float sums would change the model.
+//  7. Zero-copy deployment: the stage-2 table and the keys can live in memory
+//     the index does not own, such as an mmap'd model file (see
+//     deployed_index.h). from_parts() reassembles an index without
+//     retraining, and keeps the backing memory alive.
 // =============================================================================
 #pragma once
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 
 #include "learnedindex/detail/platform.h"
@@ -76,8 +87,31 @@ class FastRMI {
 
   explicit FastRMI(std::size_t num_stage2 = kDefaultStage2Models, Config config = Config{});
 
-  // Trains both stages and the exact error bounds (src/fast_rmi.cpp).
-  void build(KeyView sorted_keys);
+  // Movable, not copyable: lookups read through a pointer into either the
+  // owned storage or external (mapped) memory, and a copy would alias it.
+  FastRMI(FastRMI&&) noexcept = default;
+  FastRMI& operator=(FastRMI&&) noexcept = default;
+  FastRMI(const FastRMI&) = delete;
+  FastRMI& operator=(const FastRMI&) = delete;
+
+  // Trains both stages and the exact error bounds (src/fast_rmi.cpp), using
+  // up to `threads` threads for routing, bucketing and stage-2 fitting. Any
+  // thread count yields the identical model.
+  void build(KeyView sorted_keys, std::size_t threads = 1);
+
+  // Everything needed to reassemble a trained index without retraining.
+  // `stage2` (num_stage2 records) and `keys` may point into memory owned by
+  // `backing`, which the index keeps alive for its whole lifetime.
+  struct Parts {
+    Config config{};
+    std::size_t num_stage2 = 0;
+    Stage1 stage1{};
+    const FastStage2Model* stage2 = nullptr;
+    KeyView keys{};
+    ErrorStats stats{};
+    std::shared_ptr<const void> backing{};
+  };
+  static FastRMI from_parts(Parts parts);
 
   // route -> window -> hybrid search.
   Position lookup(Key key) const noexcept { return search(window(key), key); }
@@ -87,14 +121,20 @@ class FastRMI {
 
   std::string name() const { return "Fast" + Stage1::name(num_stage2_, config_); }
 
+  // Counts the stage-2 table whether it is owned or mapped from a file.
   std::size_t memory_bytes() const noexcept {
     return sizeof(*this) - sizeof(stage1_) + stage1_.memory_bytes() +
-           stage2_.capacity() * sizeof(FastStage2Model);
+           num_stage2_ * sizeof(FastStage2Model);
   }
 
   ErrorStats error_stats() const noexcept { return stats_; }
   const Stage1& stage1() const noexcept { return stage1_; }
-  const FastStage2Model* stage2_data() const noexcept { return stage2_.data(); }
+  const Config& config() const noexcept { return config_; }
+  std::size_t num_stage2_models() const noexcept { return num_stage2_; }
+  const FastStage2Model* stage2_data() const noexcept { return stage2_; }
+  KeyView keys() const noexcept { return keys_; }
+  // True when the stage-2 table is not owned (it lives in external memory).
+  bool is_external() const noexcept { return backing_ != nullptr; }
 
   // Stage-2 model index for `key`.
   std::size_t route(Key key) const noexcept {
@@ -144,10 +184,15 @@ class FastRMI {
     return (r <= w.hi && keys_[static_cast<std::size_t>(r)] == key) ? static_cast<Position>(r) : kNotFound;
   }
 
+  // Sets the derived routing constants from keys_.size() and num_stage2_.
+  void set_derived() noexcept;
+
   std::size_t num_stage2_;
   Config config_;
   Stage1 stage1_;
-  AlignedVector<FastStage2Model, kCacheLineBytes> stage2_;
+  AlignedVector<FastStage2Model, kCacheLineBytes> stage2_storage_;  // owned (after build)
+  const FastStage2Model* stage2_ = nullptr;  // what lookups read: storage or external
+  std::shared_ptr<const void> backing_;      // keeps external memory alive
   KeyView keys_;
   double last_pos_ = 0.0;        // n - 1 as double
   double route_scale_ = 0.0;     // num_stage2 / n

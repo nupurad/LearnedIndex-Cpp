@@ -13,9 +13,9 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(LearnedIndex
-  VERSION 0.2.0
+  VERSION 0.5.0
   DESCRIPTION "Recursive Model Index (learned index) vs. B+tree, std::map and binary search"
-  LANGUAGES CXX)
+  LANGUAGES C CXX)  # C: the C API example/test is compiled as plain C11
 
 # -----------------------------------------------------------------------------
 # Project-wide language settings
@@ -44,6 +44,7 @@ endif()
 option(LEARNEDINDEX_BUILD_TESTS      "Build the GoogleTest unit tests"      ${PROJECT_IS_TOP_LEVEL})
 option(LEARNEDINDEX_BUILD_BENCHMARKS "Build the li_bench benchmark program" ${PROJECT_IS_TOP_LEVEL})
 option(LEARNEDINDEX_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(LEARNEDINDEX_BUILD_C_API "Build the liblearnedindex_c shared library (C API)" ON)
 # SIMD selection is compile-time (see include/learnedindex/detail/simd.h):
 #   AArch64 -> NEON, always (it is part of the baseline ARMv8-A ISA)
 #   x86-64  -> AVX2 if LEARNEDINDEX_ENABLE_AVX2=ON, otherwise scalar
@@ -91,6 +92,9 @@ add_library(learnedindex STATIC
   src/sys/cpu.cpp
   src/sys/huge_pages.cpp
   src/sys/perf_counters.cpp
+  src/sys/mapped_file.cpp
+  src/crc32c.cpp
+  src/deployed_index.cpp
 )
 add_library(LearnedIndex::learnedindex ALIAS learnedindex)
 
@@ -131,6 +135,44 @@ if(LEARNEDINDEX_ENABLE_AVX2)
 endif()
 
 # -----------------------------------------------------------------------------
+# C API: liblearnedindex_c (shared)
+# -----------------------------------------------------------------------------
+# A shared library exporting ONLY the extern "C" li_* functions:
+#   * hidden visibility by default (+ VISIBILITY_INLINES_HIDDEN),
+#   * a linker version script (ELF) / exported-symbols list (Mach-O) that
+#     makes every non-li_* symbol local, including the STL instantiations
+#     the static library pulls in,
+#   * SONAME versioning (liblearnedindex_c.so.0 -> .so.0.5.0).
+if(LEARNEDINDEX_BUILD_C_API)
+  add_library(learnedindex_c SHARED src/c_api.cpp)
+  add_library(LearnedIndex::learnedindex_c ALIAS learnedindex_c)
+  target_link_libraries(learnedindex_c PRIVATE learnedindex)
+  target_include_directories(learnedindex_c PUBLIC
+    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+  target_compile_definitions(learnedindex_c PRIVATE LEARNEDINDEX_C_BUILDING)
+  set_target_properties(learnedindex_c PROPERTIES
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR}
+    C_VISIBILITY_PRESET hidden
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
+  if(APPLE)
+    target_link_options(learnedindex_c PRIVATE
+      "LINKER:-exported_symbols_list,${PROJECT_SOURCE_DIR}/cmake/learnedindex_c.exp")
+  elseif(UNIX)
+    target_link_options(learnedindex_c PRIVATE
+      "LINKER:--version-script=${PROJECT_SOURCE_DIR}/cmake/learnedindex_c.map")
+    if(NOT LEARNEDINDEX_SANITIZE)
+      # Every symbol must resolve at link time: no surprises at dlopen().
+      # (Skipped with sanitizers: their runtimes are linked into executables.)
+      target_link_options(learnedindex_c PRIVATE "LINKER:--no-undefined")
+    endif()
+  endif()
+  learnedindex_set_warnings(learnedindex_c)
+endif()
+
+# -----------------------------------------------------------------------------
 # Benchmark executable
 # -----------------------------------------------------------------------------
 if(LEARNEDINDEX_BUILD_BENCHMARKS)
@@ -150,6 +192,26 @@ endif()
 if(LEARNEDINDEX_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
+
+  if(LEARNEDINDEX_BUILD_C_API)
+    # The C example doubles as an end-to-end test, compiled as strict C11.
+    add_executable(li_c_example examples/c_api_example.c)
+    set_target_properties(li_c_example PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+    target_link_libraries(li_c_example PRIVATE LearnedIndex::learnedindex_c)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+      target_compile_options(li_c_example PRIVATE -Wall -Wextra -Wpedantic
+        $<$<BOOL:${LEARNEDINDEX_WARNINGS_AS_ERRORS}>:-Werror>)
+    endif()
+    add_test(NAME c_api_example
+             COMMAND li_c_example ${CMAKE_CURRENT_BINARY_DIR}/c_api_example.lim)
+
+    # Only the li_* API may be exported from the shared library (ELF only).
+    if(UNIX AND NOT APPLE AND CMAKE_NM)
+      add_test(NAME c_api_exports_only_li_symbols
+               COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DLIB=$<TARGET_FILE:learnedindex_c>
+                       -P ${PROJECT_SOURCE_DIR}/cmake/CheckExports.cmake)
+    endif()
+  endif()
 endif()
 
 # -----------------------------------------------------------------------------
@@ -158,7 +220,11 @@ endif()
 # -----------------------------------------------------------------------------
 include(CMakePackageConfigHelpers)
 
-install(TARGETS learnedindex
+set(learnedindex_install_targets learnedindex)
+if(LEARNEDINDEX_BUILD_C_API)
+  list(APPEND learnedindex_install_targets learnedindex_c)
+endif()
+install(TARGETS ${learnedindex_install_targets}
   EXPORT LearnedIndexTargets
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

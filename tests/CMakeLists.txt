@@ -29,11 +29,23 @@ add_executable(learnedindex_tests
   test_simd.cpp
   test_phase2.cpp
   test_sys.cpp
+  test_model_file.cpp
+  test_parallel.cpp
 )
 target_link_libraries(learnedindex_tests PRIVATE
   LearnedIndex::learnedindex
   GTest::gtest_main)
 learnedindex_set_warnings(learnedindex_tests)
+
+# The C API is tested through the real shared library (exported symbols only).
+if(LEARNEDINDEX_BUILD_C_API)
+  target_sources(learnedindex_tests PRIVATE test_c_api.cpp)
+  target_link_libraries(learnedindex_tests PRIVATE LearnedIndex::learnedindex_c)
+  target_compile_definitions(learnedindex_tests PRIVATE
+    LEARNEDINDEX_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+    LEARNEDINDEX_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+    LEARNEDINDEX_VERSION_PATCH=${PROJECT_VERSION_PATCH})
+endif()
 
 # Register each TEST() with CTest individually, so `ctest` reports per-test
 # pass/fail and `ctest -R <regex>` can run a subset.

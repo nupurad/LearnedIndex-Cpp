@@ -38,6 +38,11 @@
 
 namespace learnedindex {
 
+namespace detail {
+class ByteWriter;  // detail/byte_io.h (model-file serialisation)
+class ByteReader;
+}  // namespace detail
+
 // -----------------------------------------------------------------------------
 // Stage2Model — everything one lookup needs from a leaf model, packed into a
 // single 24-byte record. A lookup touches exactly one record, which costs at
@@ -87,6 +92,10 @@ class LinearStage1 {
 
   static std::string name(std::size_t num_stage2, const Config& config);
 
+  // Model-file serialisation (Phase 4): write / read the trained parameters.
+  void save(detail::ByteWriter& out) const;
+  void load(detail::ByteReader& in);
+
  private:
   LinearRegression model_;
 };
@@ -122,6 +131,10 @@ class NeuralStage1 {
 
   // The trained double-precision network (the source for quantised routers).
   const TwoLayerNeuralNet& net() const noexcept { return net_; }
+
+  // Model-file serialisation (Phase 4).
+  void save(detail::ByteWriter& out) const;
+  void load(detail::ByteReader& in);
 
  private:
   TwoLayerNeuralNet net_;

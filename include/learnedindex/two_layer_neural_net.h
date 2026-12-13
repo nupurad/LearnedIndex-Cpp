@@ -30,6 +30,12 @@ class TwoLayerNeuralNet {
   // from java.util.Random(seed), in the same order as the Java original.
   TwoLayerNeuralNet(std::size_t hidden_size, std::int64_t seed);
 
+  // Rebuilds a trained network from its parameters (used when loading a model
+  // file). w1, b1 and w2 must have the same length (the hidden size).
+  static TwoLayerNeuralNet from_parameters(std::vector<double> w1, std::vector<double> b1,
+                                           std::vector<double> w2, double b2, double input_min,
+                                           double input_scale, double output_scale);
+
   // Trains on n (key, position) pairs with mini-batch SGD.
   //   epochs         full passes over the data
   //   batch_size     samples per gradient step
