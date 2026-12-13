@@ -20,8 +20,16 @@ models, same error bounds (see [Verification](#verification)). **Phase 2**
 reworks memory layout and search for the hardware. It adds a pointer-free
 cache-aligned S+tree, a cache-tuned RMI with batched, prefetching lookups,
 ARM NEON / x86 AVX2 kernels, and float32 and int8 (W8A16) quantised neural
-routers. Every Phase-1 structure is kept as a baseline, so each optimisation
-has a measured before/after.
+routers. **Phase 3** adds the Linux systems layer:
+- hardware counters through `perf_event_open`;
+- CPU pinning to the fastest core;
+- 2 MB transparent huge pages;
+- sanitizer presets;
+- a callgrind tool for simulated per-lookup cache misses.
+
+It also answers a question Phase 1 left open: why `std::map` was slower
+than Java's `TreeMap`. Every earlier structure is kept as a baseline, so
+each optimisation has a measured before/after.
 
 ## What's in here
 
@@ -40,11 +48,17 @@ has a measured before/after.
 | `include/learnedindex/branchless_search_index.h` | **Phase 2.** Branchless, prefetching binary search over the plain array. |
 | `include/learnedindex/detail/simd.h` | **Phase 2.** NEON / AVX2 / scalar kernels, each bit-identical to its scalar reference. |
 | `include/learnedindex/detail/platform.h`, `detail/search.h` | **Phase 2.** Aligned allocator, prefetch helper, branchless `lower_bound`. |
+| `include/learnedindex/sys/perf_counters.h`, `src/sys/perf_counters.cpp` | **Phase 3.** `perf_event_open` counter group: cycles, instructions, branch, L1D, LLC and dTLB misses. Multiplex-scaled, with readable errors when the kernel refuses. |
+| `include/learnedindex/sys/cpu.h`, `src/sys/cpu.cpp` | **Phase 3.** Affinity, fastest-core detection (cpufreq), pinning, `getrusage` per-thread usage. |
+| `include/learnedindex/sys/huge_pages.h`, `src/sys/huge_pages.cpp` | **Phase 3.** 2 MB-aligned `mmap` + `MADV_HUGEPAGE` allocator, and `/proc/self/smaps` check of what the kernel granted. |
+| `include/learnedindex/arena_map_index.h` | **Phase 3.** `std::pmr::map` in a bump arena (no malloc headers), for the std::map / TreeMap investigation. |
+| `tools/callgrind_lookup.sh` | **Phase 3.** Simulated per-lookup cache/branch misses where hardware counters are unavailable. |
+| `tools/treemap_experiment/TreeMapLayout.java` | **Phase 3.** Java-side harness for the TreeMap experiment (not part of the library). |
 | `include/learnedindex/java_random.h`, `src/java_random.cpp` | Bit-exact port of `java.util.Random`. |
 | `include/learnedindex/detail/fdlibm.h`, `src/fdlibm.cpp` | Port of fdlibm `log`/`exp` (Java's `StrictMath`), needed for exact gaussians. |
 | `include/learnedindex/data_generator.h`, `src/data_generator.cpp` | Synthetic keys: sequential, uniform, lognormal; query streams. |
 | `bench/benchmark.cpp` | `li_bench`: build/lookup/memory benchmark with cross-checking. |
-| `tests/` | GoogleTest suite (132 tests), run through CTest. |
+| `tests/` | GoogleTest suite (153 tests), run through CTest. |
 
 ## Architecture: how the RMI works
 
@@ -127,10 +141,29 @@ kernels) and `release-avx2` (x86-64 only). SIMD is selected at compile
 time. NEON is always on for AArch64, since it is part of the ARMv8-A
 baseline (Android arm64-v8a included). On x86-64, AVX2 is opt-in with
 `-DLEARNEDINDEX_ENABLE_AVX2=ON`, and `-DLEARNEDINDEX_FORCE_SCALAR=ON`
-disables intrinsics everywhere. Without presets:
+disables intrinsics everywhere. Sanitizer presets: `debug-asan`
+(AddressSanitizer + UBSan, `-Werror`) and `debug-tsan` (ThreadSanitizer,
+for the multithreaded code planned in Phase 4). Use them as
+`cmake --preset debug-asan && cmake --build --preset debug-asan -j &&
+ctest --preset debug-asan`. Without presets:
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
+```
+
+`li_bench` options added in Phase 3:
+
+```bash
+li_bench --cpu 7            # pin to CPU 7 (default: fastest core, auto-detected)
+li_bench --no-pin           # let the scheduler move the thread
+li_bench --no-counters      # skip perf_event_open
+li_bench --dataset uniform --only 'S+Tree*'   # one dataset, rows matching a glob
+
+# Simulated cache/branch misses per lookup (needs valgrind; ~1 min per row)
+tools/callgrind_lookup.sh build/release/li_bench uniform 'std::map'
+
+# Hardware counters on bare-metal Linux need perf_event_paranoid <= 2
+sudo sysctl kernel.perf_event_paranoid=1
 ```
 
 ## Phase 1: Java vs. C++
@@ -147,10 +180,11 @@ C++: GCC 11.4 `-O3`, single pass).
 | NeuralRMI | 14.1 / **10.7** | 48.4 / **46.4** | 72.9 / **63.1** |
 
 The RMI's measured footprint is **234.5 KB** (10,000 x 24-byte records),
-against Java's estimated 625 KB. `std::map` is slower than Java's
-`TreeMap` on this machine; Phase 3 adds hardware cache and TLB counters to
-explain why. A straight port buys little on most rows. The large gains come
-from the Phase-2 layout work below.
+against Java's estimated 625 KB. `std::map` looked 2-3x slower than Java's
+`TreeMap` here. The [Phase 3 investigation](#why-was-stdmap-slower-than-javas-treemap)
+explains it: the cause is the allocator, not the language. A straight port
+buys little on most rows. The large gains come from the Phase-2 layout work
+below.
 
 ## Phase 2: memory layout, SIMD and quantisation
 
@@ -266,6 +300,130 @@ float32 keeps relative precision near 0. A log-domain input transform or
 per-segment normalisation would fix this. Routers are tiny in any case; the
 stage-2 table dominates memory.
 
+## Phase 3: Linux systems layer
+
+### What was added
+
+- **CPU pinning.** `li_bench` pins itself to the allowed CPU with the
+  highest `cpuinfo_max_freq` (the prime core on a big.LITTLE Snapdragon).
+  Ties go to the highest-numbered CPU. The cpufreq-less VM used here
+  resolves to CPU 3.
+- **Hardware counters.** `PerfCounterGroup` opens cycles, instructions,
+  branch misses and L1D/LLC/dTLB read misses as one `perf_event_open`
+  group. It reads them atomically (`PERF_FORMAT_GROUP | PERF_FORMAT_ID`)
+  and scales for multiplexing (`time_enabled / time_running`). `li_bench`
+  prints the events per lookup under every row. When the kernel refuses,
+  the reason is printed and kernel-reported `getrusage(RUSAGE_THREAD)`
+  figures are shown instead, such as page faults and the involuntary
+  context switches that disturbed timing.
+- **Transparent huge pages.** `sys::PageAllocator` maps a 2 MB-aligned
+  region and sets `MADV_HUGEPAGE`. This works without root in the common
+  `madvise` THP mode. It is used for the key array and for the S+tree
+  nodes. `li_bench` reads `/proc/self/smaps` and reports how much the kernel
+  actually backed with 2 MB pages (here: all of it).
+- **Sanitizer presets** (`debug-asan`, `debug-tsan`) and a **callgrind
+  tool** for simulated cache misses on machines without a PMU.
+
+**About the counters in this README.** Neither machine used here exposes
+a hardware PMU. The AArch64 VM additionally sets
+`kernel.perf_event_paranoid=4`, so every `perf_event_open` call is refused.
+The code path is tested with software events where the kernel allows them
+(x86-64 cloud container). The hardware-event test skips itself, printing
+the reason, rather than passing silently. The miss counts below therefore
+come from callgrind's simulator, and real per-lookup counters await a
+bare-metal Linux or device run.
+
+### Huge pages: the effect grows with the working set
+
+ns per lookup, uniform keys, NEON, pinned, best of 3. Rows marked 2 MB use
+2 MB pages for the key array, and for the S+tree also for its nodes.
+
+| Index | 1M keys (8 MB): 4 KB / 2 MB pages | 20M keys (160 MB): 4 KB / 2 MB pages |
+| --- | ---: | ---: |
+| Branchless binary search | 25.2 / 23.7 | 149.8 / 129.1 (−14%) |
+| S+tree | 14.6 / 13.9 | 66.8 / **52.2 (−22%)** |
+| S+tree, batched | 7.07 / 6.92 | 24.2 / 20.6 (−15%) |
+| FastRMI | 10.5 / 12.2 (noise) | 45.6 / 42.5 (−7%) |
+
+At 8 MB most of the working set is still covered by the TLB, so the gain is
+within noise. At 160 MB, 4 KB pages need ~40,000 TLB entries, so most
+lookups pay page-table walks. 2 MB pages cut the S+tree's lookup by a
+fifth. FastRMI gains least because it touches the fewest distinct pages per
+lookup: one stage-2 record and one small window.
+
+### Simulated misses per lookup (callgrind)
+
+`tools/callgrind_lookup.sh`, uniform keys, 1M keys, 200k lookups. Modelled
+core: 64 KB L1D and an 8 MB last-level cache, with 64-byte lines.
+
+| Index | instructions | L1D misses | LL misses | branch mispredicts |
+| --- | ---: | ---: | ---: | ---: |
+| Binary search (Phase 1) | 206 | 9.2 | 0.28 | **11.0** |
+| Branchless binary search | 281 | 9.2 | 0.28 | **1.0** |
+| B+tree (Phase 1) | 218 | 10.6 | 1.36 | 13.8 |
+| S+tree | 149 | **4.9** | 0.40 | **0.0** |
+| RMI (Phase 1) | 104 | 2.6 | 0.26 | 2.0 |
+| FastRMI | 111 | **2.5** | 0.29 | **0.23** |
+| std::map | 168 | 14.9 | 4.30 | 10.8 |
+
+The simulation explains the Phase-2 speed-ups:
+- **Branchless search** executes *more* instructions but removes 10 of its 11
+  mispredicts.
+- **The S+tree** halves L1D misses and has no mispredicts at all.
+- **FastRMI** has the fewest misses of any index.
+
+### Why was std::map slower than Java's TreeMap?
+
+Phase 1 measured `std::map` at 2-3x slower than `java.util.TreeMap`. Both
+are red-black trees with one heap node per key. Each hypothesis below was
+tested on the same machine, pinned to the same core, best of 3 passes,
+1M keys, ns per lookup.
+
+| Experiment | sequential | uniform |
+| --- | ---: | ---: |
+| Java TreeMap, G1 (default) | 436–471 | 480–589 |
+| Java TreeMap, Epsilon GC (objects never move) | 449–515 | 447–491 |
+| Java TreeMap, Parallel GC | 444–539 | 451–475 |
+| `std::map` (glibc malloc, nodes in key order) | 790 | 676 |
+| `std::map`, nodes re-allocated in tree order | 453 | 381 |
+| `std::pmr::map` in a bump arena (no malloc header) | 637 | 363 |
+| bump arena + tree order | **364** | **239** |
+| `std::map` with THP for malloc (`GLIBC_TUNABLES=glibc.malloc.hugetlb=1`) | 590 | 534 |
+| bump arena + tree order + THP for malloc | **233** | **227** |
+
+Findings:
+
+1. **The gap was smaller than Phase 1 suggested.** Measured carefully
+   (pinned, best of 3), TreeMap takes ~440-590 ns, so `std::map` is
+   1.2-1.8x slower, not 2-3x. The Phase-1 Java number for sequential keys
+   (280 ns) does not reproduce.
+2. **Garbage collection is not the reason.** A copying collector can
+   relocate tree nodes into traversal order. But with Epsilon, a collector
+   that never moves anything, TreeMap is just as fast. Hypothesis rejected.
+3. **The allocator is the reason.** A glibc malloc chunk adds a 16-byte
+   header, spacing 48-byte nodes 64 bytes apart. A JVM bump-allocates
+   objects with no per-object header beyond its own. Giving `std::map` a
+   bump arena (`std::pmr::monotonic_buffer_resource`, 48 bytes per node)
+   lands it at 363 ns on uniform keys, Java's range.
+4. **Node placement matters even more.** Sorted inserts allocate nodes in
+   key order, so consecutive nodes on a root-to-leaf path are far apart in
+   memory. Copying the finished map re-allocates nodes depth-first, so a
+   node's right child usually sits in the next cache line. That alone gives
+   1.7-1.8x. With an arena and 2 MB pages as well, `std::map` reaches
+   ~230 ns, about **2x faster than TreeMap**.
+5. **What callgrind cannot see.** Under simulation all four `std::map`
+   variants show the same ~15 L1D and ~4.4 LL misses per lookup, yet
+   natively they differ by up to 2.8x. So the gains come from effects the
+   simulator does not model: TLB reach (THP alone gives 19-25%) and
+   hardware prefetching of adjacent lines (tree order places the next node
+   in the next line). Confirming the split between those two needs real
+   dTLB and prefetch counters, which `li_bench` reports automatically on a
+   machine that allows them.
+
+Takeaway: for pointer-based structures, the allocator and the allocation
+order dominate lookup time. This is the same lesson as Phase 2's S+tree,
+learned from the other direction.
+
 ## Verification
 
 The tests pin the C++ results to values captured from the original Java
@@ -301,6 +459,19 @@ Phase 2 adds tests for:
 
 The new indexes also run through the full cross-index suite.
 
+Phase 3 adds tests for:
+- pinning (and restoring the affinity mask);
+- `getrusage` page-fault accounting;
+- 2 MB alignment, and that the kernel really grants huge pages in
+  `madvise` mode;
+- S+tree answers in huge pages;
+- graceful `perf_event_open` failure;
+- software and hardware event counting (each skipped, with the reason
+  printed, where the kernel forbids it);
+- the `std::map` layout variants.
+
+The full suite passes under ASan + UBSan and under ThreadSanitizer.
+
 Every index is also tested with all hits, mostly-miss queries, tiny inputs
 (1 to 9 keys), the full int64 range, duplicate keys and invalid input. The
 suite passes under AddressSanitizer + UndefinedBehaviorSanitizer with
@@ -312,7 +483,7 @@ suite passes under AddressSanitizer + UndefinedBehaviorSanitizer with
 | --- | --- | --- |
 | 1 | C++17 port, CMake library + presets, GoogleTest/CTest, templated benchmark, exact memory accounting, bit-exact Java parity | **done** |
 | 2 | Memory layout and SIMD: pointer-free cache-aligned S+tree, aligned stage-2 records, branchless search, prefetching and batched lookups, ARM NEON / x86 AVX2 kernels, float32 and W8A16 quantised routers | **done** |
-| 3 | Linux: `perf_event_open` cache/branch/TLB counters per lookup, CPU pinning, huge pages, sanitizer presets | planned |
+| 3 | Linux: `perf_event_open` counters per lookup (getrusage fallback, callgrind tool), CPU pinning to the fastest core, 2 MB transparent huge pages, sanitizer presets, std::map vs TreeMap investigation | **done** |
 | 4 | Edge deployment: versioned binary model format loaded zero-copy with `mmap`, `extern "C"` API, multithreaded lookups and parallel training | planned |
 | 5 | Platform and CI: Android NDK arm64-v8a preset, GitHub Actions (x86-64 + arm64, GCC + Clang), clang-format / clang-tidy | planned |
 

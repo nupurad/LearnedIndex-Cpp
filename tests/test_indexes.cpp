@@ -26,6 +26,7 @@ static_assert(li::is_index_v<li::BranchlessSearchIndex>);
 static_assert(li::is_index_v<li::SPlusTree>);
 static_assert(li::is_index_v<li::FastLinearRMI>);
 static_assert(li::is_index_v<li::FastNeuralRMIW8A16>);
+static_assert(li::is_index_v<li::ArenaMapIndex>);
 static_assert(!li::is_index_v<int>);
 
 namespace {
@@ -97,7 +98,9 @@ using IndexTypes =
                      li::NeuralRMI,
                      // Phase 2
                      li::BranchlessSearchIndex, li::SPlusTree, li::FastLinearRMI,
-                     li::FastNeuralRMI, li::FastNeuralRMIF32, li::FastNeuralRMIW8A16>;
+                     li::FastNeuralRMI, li::FastNeuralRMIF32, li::FastNeuralRMIW8A16,
+                     // Phase 3
+                     li::ArenaMapIndex>;
 
 // Readable names in test output ("IndexTest/RMI.UniformKeys" instead of
 // "IndexTest/3.UniformKeys"). Passing a name generator also avoids an empty
@@ -116,6 +119,7 @@ struct IndexNames {
     if constexpr (std::is_same_v<T, li::FastNeuralRMI>) return "FastNeuralRMI";
     if constexpr (std::is_same_v<T, li::FastNeuralRMIF32>) return "FastNeuralRMI_F32";
     if constexpr (std::is_same_v<T, li::FastNeuralRMIW8A16>) return "FastNeuralRMI_W8A16";
+    if constexpr (std::is_same_v<T, li::ArenaMapIndex>) return "ArenaMap";
     return "Unknown";
   }
 };

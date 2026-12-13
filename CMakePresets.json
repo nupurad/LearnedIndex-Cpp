@@ -53,6 +53,23 @@
       "cacheVariables": {
         "LEARNEDINDEX_ENABLE_AVX2": "ON"
       }
+    },
+    {
+      "name": "debug-asan",
+      "displayName": "Debug + AddressSanitizer + UndefinedBehaviorSanitizer",
+      "inherits": "debug",
+      "cacheVariables": {
+        "LEARNEDINDEX_SANITIZE": "address,undefined",
+        "LEARNEDINDEX_WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "debug-tsan",
+      "displayName": "Debug + ThreadSanitizer (data races; used from Phase 4)",
+      "inherits": "debug",
+      "cacheVariables": {
+        "LEARNEDINDEX_SANITIZE": "thread"
+      }
     }
   ],
   "buildPresets": [
@@ -75,6 +92,14 @@
     {
       "name": "release-avx2",
       "configurePreset": "release-avx2"
+    },
+    {
+      "name": "debug-asan",
+      "configurePreset": "debug-asan"
+    },
+    {
+      "name": "debug-tsan",
+      "configurePreset": "debug-tsan"
     }
   ],
   "testPresets": [
@@ -102,6 +127,20 @@
     {
       "name": "release-avx2",
       "configurePreset": "release-avx2",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "debug-asan",
+      "configurePreset": "debug-asan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "debug-tsan",
+      "configurePreset": "debug-tsan",
       "output": {
         "outputOnFailure": true
       }

@@ -20,6 +20,10 @@
 //
 // The layout follows the "static B-tree" design popularised by Algorithmica
 // (S. Slotin, "Algorithms for Modern Hardware").
+//
+// Phase 3: the node array can be placed in 2 MB transparent huge pages
+// (constructor argument), so the whole tree is covered by a handful of TLB
+// entries.
 // =============================================================================
 #pragma once
 
@@ -29,6 +33,7 @@
 
 #include "learnedindex/detail/platform.h"
 #include "learnedindex/detail/simd.h"
+#include "learnedindex/sys/huge_pages.h"
 #include "learnedindex/types.h"
 
 namespace learnedindex {
@@ -40,6 +45,11 @@ class SPlusTree {
   static constexpr std::size_t kNodeAlign = 128;          // byte alignment of the node array
   static constexpr std::size_t kMaxLevels = 16;           // 17^15 nodes is far beyond kMaxKeys
   static constexpr std::size_t kBatchGroup = 16;          // queries interleaved per batch group
+
+  // `pages` selects 4 KB (default) or 2 MB transparent huge pages for the
+  // node array (Linux only; elsewhere it is ignored).
+  explicit SPlusTree(sys::PageSize pages = sys::PageSize::kDefault)
+      : nodes_(sys::PageAllocator<Key, kNodeAlign>(pages)), pages_(pages) {}
 
   // Builds all levels bottom-up from the sorted keys in O(n).
   void build(KeyView sorted_keys);
@@ -53,7 +63,9 @@ class SPlusTree {
   // at once instead of one.
   void lookup_batch(const Key* queries, std::size_t count, Position* out) const noexcept;
 
-  std::string name() const { return "S+Tree(B=16)"; }
+  std::string name() const {
+    return pages_ == sys::PageSize::kHuge ? "S+Tree(B=16,2M-pages)" : "S+Tree(B=16)";
+  }
 
   // The node array (leaf copy of the keys included) plus the object itself.
   std::size_t memory_bytes() const noexcept {
@@ -67,7 +79,8 @@ class SPlusTree {
   // First key of level `level` (0 = root) inside nodes_.
   const Key* level_ptr(std::size_t level) const noexcept { return nodes_.data() + level_offset_[level]; }
 
-  AlignedVector<Key, kNodeAlign> nodes_;            // every level, root first
+  sys::PageVector<Key, kNodeAlign> nodes_;          // every level, root first
+  sys::PageSize pages_ = sys::PageSize::kDefault;   // page size of nodes_
   std::array<std::size_t, kMaxLevels> level_offset_{};  // start of each level, in keys
   std::size_t height_ = 0;                          // number of levels incl. leaves
   std::size_t n_ = 0;                               // real (unpadded) key count

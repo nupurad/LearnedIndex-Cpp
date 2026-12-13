@@ -28,6 +28,7 @@ add_executable(learnedindex_tests
   test_rmi.cpp
   test_simd.cpp
   test_phase2.cpp
+  test_sys.cpp
 )
 target_link_libraries(learnedindex_tests PRIVATE
   LearnedIndex::learnedindex

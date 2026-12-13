@@ -7,6 +7,15 @@
 //
 // Memory accounting is *measured*, not estimated: the map uses a counting
 // allocator that records every byte it requests.
+//
+// Phase 3 adds a node-layout experiment (MapLayout). Inserting sorted keys
+// allocates the nodes in key order, so the heap address of a node has
+// nothing to do with its depth in the tree, and every step of a lookup lands
+// on an unrelated cache line. kTreeOrderCopy rebuilds the map by copying it,
+// and libstdc++'s copy allocates nodes in a depth-first walk of the tree, so
+// a node's right child usually sits right next to it in memory. This
+// reproduces what a copying garbage collector (as in the JVM) does to
+// java.util.TreeMap.
 // =============================================================================
 #pragma once
 
@@ -64,9 +73,16 @@ class CountingAllocator {
   std::shared_ptr<std::size_t> counter_;
 };
 
+// Heap placement of the tree nodes (see the file comment).
+enum class MapLayout {
+  kInsertionOrder,  // nodes allocated in key order (the natural build)
+  kTreeOrderCopy,   // nodes re-allocated in depth-first tree order
+};
+
 class StdMapIndex {
  public:
-  StdMapIndex() : bytes_(std::make_shared<std::size_t>(0)), map_(Alloc(bytes_)) {}
+  explicit StdMapIndex(MapLayout layout = MapLayout::kInsertionOrder)
+      : layout_(layout), bytes_(std::make_shared<std::size_t>(0)), map_(Alloc(bytes_)) {}
 
   // Inserts every (key, position) pair. The input is sorted, so each insert
   // goes in at end() with a hint, making the whole build O(n) instead of
@@ -77,6 +93,12 @@ class StdMapIndex {
     for (std::size_t i = 0; i < sorted_keys.size(); ++i) {
       map_.emplace_hint(map_.end(), sorted_keys[i], static_cast<Position>(i));
     }
+    if (layout_ == MapLayout::kTreeOrderCopy) {
+      // Copy-construct a second map (its nodes are allocated in tree order),
+      // move it into place, and let the key-ordered original be freed.
+      Map relaid(map_);
+      map_ = std::move(relaid);
+    }
   }
 
   // Tree search for the key.
@@ -85,15 +107,19 @@ class StdMapIndex {
     return it == map_.end() ? kNotFound : it->second;
   }
 
-  std::string name() const { return "std::map"; }
+  std::string name() const {
+    return layout_ == MapLayout::kTreeOrderCopy ? "std::map(tree-order nodes)" : "std::map";
+  }
 
   // Bytes requested from the allocator (all tree nodes) plus the map object.
   std::size_t memory_bytes() const noexcept { return *bytes_ + sizeof(map_); }
 
  private:
   using Alloc = CountingAllocator<std::pair<const Key, Position>>;
+  using Map = std::map<Key, Position, std::less<Key>, Alloc>;
+  MapLayout layout_;
   std::shared_ptr<std::size_t> bytes_;  // declared before map_: initialised first
-  std::map<Key, Position, std::less<Key>, Alloc> map_;
+  Map map_;
 };
 
 }  // namespace learnedindex

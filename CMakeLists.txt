@@ -51,12 +51,28 @@ option(LEARNEDINDEX_ENABLE_AVX2
   "x86-64: compile the AVX2 kernels (-mavx2). The binary then requires an AVX2 CPU" OFF)
 option(LEARNEDINDEX_FORCE_SCALAR
   "Disable all SIMD intrinsics (portable scalar kernels), for A/B measurements" OFF)
+# Sanitizers for every target (library, tests, benchmark):
+#   ""                  none (default)
+#   "address,undefined" ASan + UBSan: out-of-bounds, use-after-free, UB
+#   "thread"            TSan: data races (relevant from Phase 4 onwards)
+set(LEARNEDINDEX_SANITIZE "" CACHE STRING "Sanitizers to enable (-fsanitize=...)")
 
 # Helper function that applies the project's warning flags to a target.
 include(cmake/CompilerWarnings.cmake)
 # Standard install directory variables (CMAKE_INSTALL_INCLUDEDIR, ...). Needed
 # before the library target because its include path refers to them.
 include(GNUInstallDirs)
+
+# Sanitizers are applied globally (compile + link) so that the library, the
+# tests and GoogleTest itself are all instrumented consistently.
+if(LEARNEDINDEX_SANITIZE)
+  if(MSVC)
+    message(FATAL_ERROR "LEARNEDINDEX_SANITIZE is only supported with GCC/Clang")
+  endif()
+  add_compile_options(-fsanitize=${LEARNEDINDEX_SANITIZE} -fno-omit-frame-pointer
+                      -fno-sanitize-recover=all)
+  add_link_options(-fsanitize=${LEARNEDINDEX_SANITIZE})
+endif()
 
 # -----------------------------------------------------------------------------
 # Core library
@@ -72,6 +88,9 @@ add_library(learnedindex STATIC
   src/splus_tree.cpp
   src/quantized_router.cpp
   src/fast_rmi.cpp
+  src/sys/cpu.cpp
+  src/sys/huge_pages.cpp
+  src/sys/perf_counters.cpp
 )
 add_library(LearnedIndex::learnedindex ALIAS learnedindex)
 
