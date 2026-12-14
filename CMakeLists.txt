@@ -121,6 +121,12 @@ target_compile_options(learnedindex PUBLIC
 
 learnedindex_set_warnings(learnedindex)
 
+# Android (bionic) declares CPU_SET / sched_getcpu only with _GNU_SOURCE,
+# which glibc-based compilers predefine for C++ but the NDK may not.
+if(ANDROID)
+  target_compile_definitions(learnedindex PRIVATE _GNU_SOURCE)
+endif()
+
 # SIMD configuration. PUBLIC because the kernels are inline in the headers,
 # so every consumer must compile them with the same definitions and flags.
 if(LEARNEDINDEX_FORCE_SCALAR)
@@ -184,6 +190,9 @@ if(LEARNEDINDEX_BUILD_BENCHMARKS)
     LEARNEDINDEX_BUILD_TYPE="$<CONFIG>"
     LEARNEDINDEX_SYSTEM_PROCESSOR="${CMAKE_SYSTEM_PROCESSOR}")
   learnedindex_set_warnings(li_bench)
+  # Shipped in release packages, so the benchmark can be run on a target
+  # device (for example an Android phone) without building from source.
+  install(TARGETS li_bench RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
 # -----------------------------------------------------------------------------

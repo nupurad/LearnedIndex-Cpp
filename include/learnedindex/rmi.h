@@ -50,14 +50,12 @@ class ByteReader;
 // Phase 2 aligns them).
 // -----------------------------------------------------------------------------
 struct Stage2Model {
-  double slope = 0.0;            // linear model: pos = slope * key + intercept
+  double slope = 0.0;  // linear model: pos = slope * key + intercept
   double intercept = 0.0;
-  std::int32_t min_error = 0;    // most negative (true - predicted) - 1
-  std::int32_t max_error = 0;    // most positive (true - predicted) + 1
+  std::int32_t min_error = 0;  // most negative (true - predicted) - 1
+  std::int32_t max_error = 0;  // most positive (true - predicted) + 1
 
-  double predict(Key key) const noexcept {
-    return slope * static_cast<double>(key) + intercept;
-  }
+  double predict(Key key) const noexcept { return slope * static_cast<double>(key) + intercept; }
 };
 static_assert(sizeof(Stage2Model) == 24, "Stage2Model should pack to 24 bytes");
 
@@ -220,20 +218,20 @@ extern template class RecursiveModelIndexT<NeuralStage1>;
 namespace detail {
 // Exact-match binary search over the closed range [low, high] of `keys`.
 // Returns the position of `key`, or kNotFound.
-inline Position bounded_binary_search(const Key* keys, std::int64_t low,
-                                      std::int64_t high, Key key) noexcept {
+inline Position bounded_binary_search(const Key* keys, std::int64_t low, std::int64_t high,
+                                      Key key) noexcept {
   while (low <= high) {
     const std::int64_t mid = low + (high - low) / 2;  // overflow-safe midpoint
     const Key v = keys[mid];
     if (v < key) {
-      low = mid + 1;   // target is to the right
+      low = mid + 1;  // target is to the right
     } else if (v > key) {
       high = mid - 1;  // target is to the left
     } else {
       return static_cast<Position>(mid);  // hit
     }
   }
-  return kNotFound;    // window exhausted: key absent
+  return kNotFound;  // window exhausted: key absent
 }
 }  // namespace detail
 
@@ -248,8 +246,7 @@ inline std::size_t RecursiveModelIndexT<Stage1>::route(Key key) const noexcept {
   // Step 3: rescale from position space [0, n) to model space
   // [0, num_stage2), in the same order of operations as the Java code so the
   // routing is bit-identical.
-  const double scaled =
-      std::floor(pred * static_cast<double>(num_stage2_) / n_);
+  const double scaled = std::floor(pred * static_cast<double>(num_stage2_) / n_);
   // Step 4: defensive clamp (scaled is already in range for any finite pred).
   const std::size_t m = static_cast<std::size_t>(scaled);
   return m < num_stage2_ ? m : num_stage2_ - 1;

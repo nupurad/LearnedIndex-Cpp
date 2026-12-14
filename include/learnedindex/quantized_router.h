@@ -101,11 +101,13 @@ class NeuralW8A16Stage1 {
     // maps to 0). Keys outside the training range saturate.
     double x = (static_cast<double>(key) - input_min_) * input_scale_;
     x = (x > 0.0) ? (x < 1.0 ? x : 1.0) : 0.0;
-    // Step 2: quantise to the 22-bit fixed-point grid.
-    const auto xq = static_cast<std::int32_t>(x * kInputOne + 0.5);
+    // Step 2: quantise to the 22-bit fixed-point grid (same expression as in
+    // calibration, so both agree exactly; x >= 0, so this rounds half up).
+    const auto xq =
+        static_cast<std::int32_t>(x * kInputOne + 0.5);  // NOLINT(bugprone-incorrect-roundings)
     // Step 3: integer forward pass, giving an int32 accumulator.
-    const std::int32_t acc = simd::relu_mlp_w8a16(w1q_.data(), b1q_.data(), w2q_.data(),
-                                                  padded_hidden_, xq, requant_);
+    const std::int32_t acc =
+        simd::relu_mlp_w8a16(w1q_.data(), b1q_.data(), w2q_.data(), padded_hidden_, xq, requant_);
     // Step 4: add the integer output bias, dequantise, rescale to positions.
     return static_cast<double>(static_cast<std::int64_t>(acc) + b2q_) * output_dequant_ *
            output_scale_;

@@ -43,8 +43,7 @@ class KeyView {
   constexpr KeyView() noexcept = default;
 
   // View over [data, data + size).
-  constexpr KeyView(const Key* data, std::size_t size) noexcept
-      : data_(data), size_(size) {}
+  constexpr KeyView(const Key* data, std::size_t size) noexcept : data_(data), size_(size) {}
 
   // Implicit conversion from a vector, so callers can pass `keys` directly.
   KeyView(const std::vector<Key>& keys) noexcept  // NOLINT(google-explicit-constructor)

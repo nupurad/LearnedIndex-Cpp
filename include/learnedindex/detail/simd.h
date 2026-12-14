@@ -84,9 +84,9 @@ inline float relu_mlp_f32(const float* w1, const float* b1, const float* w2, std
                           float x) noexcept {
   float lane[4] = {0.0f, 0.0f, 0.0f, 0.0f};
   for (std::size_t j = 0; j < h; ++j) {
-    const float z = w1[j] * x + b1[j];        // pre-activation (no FMA: fp-contract=off)
-    const float r = z > 0.0f ? z : 0.0f;      // ReLU
-    lane[j % 4] = lane[j % 4] + w2[j] * r;    // accumulate into this unit's lane
+    const float z = w1[j] * x + b1[j];      // pre-activation (no FMA: fp-contract=off)
+    const float r = z > 0.0f ? z : 0.0f;    // ReLU
+    lane[j % 4] = lane[j % 4] + w2[j] * r;  // accumulate into this unit's lane
   }
   return (lane[0] + lane[1]) + (lane[2] + lane[3]);
 }
@@ -169,8 +169,8 @@ inline std::size_t count_less(const Key* keys, std::size_t n, Key q) noexcept {
   std::size_t i = 0;
   for (; i + 4 <= n; i += 4) {  // 4 keys per 256-bit vector
     const __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(keys + i));
-    total += __builtin_popcount(static_cast<unsigned>(
-        _mm256_movemask_pd(_mm256_castsi256_pd(_mm256_cmpgt_epi64(vq, v)))));
+    total += __builtin_popcount(
+        static_cast<unsigned>(_mm256_movemask_pd(_mm256_castsi256_pd(_mm256_cmpgt_epi64(vq, v)))));
   }
   return static_cast<std::size_t>(total) + scalar::count_less(keys + i, n - i, q);
 #else
@@ -250,13 +250,16 @@ inline std::int32_t relu_mlp_w8a16(const std::int8_t* w1q, const std::int32_t* b
   __m256i acc = _mm256_setzero_si256();
   for (std::size_t j = 0; j < h; j += 8) {
     // Sign-extend 8 int8 weights straight to 8 int32 lanes.
-    const __m256i w1 = _mm256_cvtepi8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(w1q + j)));
+    const __m256i w1 =
+        _mm256_cvtepi8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(w1q + j)));
     __m256i z = _mm256_add_epi32(_mm256_mullo_epi32(w1, vx),
                                  _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b1q + j)));
     z = _mm256_max_epi32(z, izero);
     // cvtps_epi32 rounds with the MXCSR mode: round-to-nearest-even by default.
-    const __m256i hq = _mm256_cvtps_epi32(_mm256_min_ps(_mm256_mul_ps(_mm256_cvtepi32_ps(z), vm), cap));
-    const __m256i w2 = _mm256_cvtepi8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(w2q + j)));
+    const __m256i hq =
+        _mm256_cvtps_epi32(_mm256_min_ps(_mm256_mul_ps(_mm256_cvtepi32_ps(z), vm), cap));
+    const __m256i w2 =
+        _mm256_cvtepi8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(w2q + j)));
     acc = _mm256_add_epi32(acc, _mm256_mullo_epi32(w2, hq));
   }
   // Horizontal sum of 8 int32 lanes (order is irrelevant for integers).

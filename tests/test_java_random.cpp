@@ -23,8 +23,8 @@ TEST(JavaRandom, MatchesJdkSequenceForSeed42) {
   EXPECT_EQ(r.next_int(), -1170105035);
   EXPECT_EQ(r.next_long(), 1008396158678580193LL);
   EXPECT_EQ(double_bits(r.next_double()), 4587069603011894896LL);
-  EXPECT_EQ(r.next_int(100), 25);            // general bound (rejection path)
-  EXPECT_EQ(r.next_int(16), 4);              // power-of-two bound (multiply path)
+  EXPECT_EQ(r.next_int(100), 25);                    // general bound (rejection path)
+  EXPECT_EQ(r.next_int(16), 4);                      // power-of-two bound (multiply path)
   EXPECT_EQ(r.next_int(1'500'000'000), 1429255519);  // large bound (rejections likely)
 
   // Gaussians come in polar-method pairs; five draws cover the cached path.
@@ -56,11 +56,11 @@ TEST(JavaRandom, RejectsNonPositiveBound) {
 
 TEST(JavaMath, RoundMatchesJavaMathRound) {
   using li::detail::java_round;
-  EXPECT_EQ(java_round(-2.5), -2);   // half rounds up, toward +inf (llround gives -3)
+  EXPECT_EQ(java_round(-2.5), -2);  // half rounds up, toward +inf (llround gives -3)
   EXPECT_EQ(java_round(2.5), 3);
   EXPECT_EQ(java_round(0.49999999999999994), 0);  // the classic floor(x+0.5) trap
   EXPECT_EQ(java_round(-0.5), 0);
-  EXPECT_EQ(java_round(1e300), std::numeric_limits<std::int64_t>::max());   // saturates
+  EXPECT_EQ(java_round(1e300), std::numeric_limits<std::int64_t>::max());  // saturates
   EXPECT_EQ(java_round(-1e300), std::numeric_limits<std::int64_t>::min());
   EXPECT_EQ(java_round(std::numeric_limits<double>::quiet_NaN()), 0);
 }

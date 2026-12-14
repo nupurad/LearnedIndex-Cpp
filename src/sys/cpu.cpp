@@ -104,7 +104,7 @@ ThreadUsage thread_usage() {
 #if defined(__linux__)
   getrusage(RUSAGE_THREAD, &ru);  // this thread only
 #else
-  getrusage(RUSAGE_SELF, &ru);    // whole process
+  getrusage(RUSAGE_SELF, &ru);  // whole process
 #endif
   ThreadUsage u;
   u.minor_faults = ru.ru_minflt;

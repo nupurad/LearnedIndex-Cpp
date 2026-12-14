@@ -51,7 +51,7 @@ class DeployedIndex {
                     const std::vector<int>& cpus = {}) const;
 
   RouterKind router() const noexcept { return static_cast<RouterKind>(index_.index()); }
-  std::size_t size() const noexcept;        // number of keys
+  std::size_t size() const noexcept;  // number of keys
   std::size_t num_stage2() const noexcept;
   std::size_t memory_bytes() const noexcept;  // model bytes (router + stage-2 table)
   std::string name() const;
@@ -67,9 +67,27 @@ class DeployedIndex {
  private:
   explicit DeployedIndex(Variant index) : index_(std::move(index)) {}
 
+  // Calls f(concrete FastRMI) without std::visit. std::visit may throw
+  // bad_variant_access (for a valueless variant), which a noexcept function
+  // must not risk. The variant here is never valueless: it is constructed
+  // whole and never reassigned.
+  template <class F>
+  decltype(auto) dispatch(F&& f) const noexcept {
+    switch (index_.index()) {
+      case 0:
+        return f(*std::get_if<0>(&index_));
+      case 1:
+        return f(*std::get_if<1>(&index_));
+      case 2:
+        return f(*std::get_if<2>(&index_));
+      default:
+        return f(*std::get_if<3>(&index_));
+    }
+  }
+
   Variant index_;
-  std::vector<Key> owned_keys_;                    // keys passed to build()
-  std::shared_ptr<const sys::MappedFile> file_;    // the model file, when loaded
+  std::vector<Key> owned_keys_;                  // keys passed to build()
+  std::shared_ptr<const sys::MappedFile> file_;  // the model file, when loaded
 };
 
 }  // namespace learnedindex

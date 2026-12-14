@@ -48,6 +48,13 @@ if(LEARNEDINDEX_BUILD_C_API)
 endif()
 
 # Register each TEST() with CTest individually, so `ctest` reports per-test
-# pass/fail and `ctest -R <regex>` can run a subset.
-include(GoogleTest)
-gtest_discover_tests(learnedindex_tests DISCOVERY_TIMEOUT 60)
+# pass/fail and `ctest -R <regex>` can run a subset. Discovery RUNS the test
+# binary, which is impossible when cross-compiling (e.g. for Android) without
+# an emulator; there the binary is built and run on the device instead
+# (tools/android_run.sh).
+if(CMAKE_CROSSCOMPILING AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
+  message(STATUS "Cross-compiling: tests are built but not registered with CTest")
+else()
+  include(GoogleTest)
+  gtest_discover_tests(learnedindex_tests DISCOVERY_TIMEOUT 60)
+endif()

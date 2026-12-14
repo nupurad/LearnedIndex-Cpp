@@ -21,8 +21,8 @@ void validate_sorted_keys(KeyView keys) {
   if (keys.empty()) throw std::invalid_argument("sorted_keys must be non-empty");
   // Check 2: every position must fit in a 32-bit Position.
   if (keys.size() > kMaxKeys) {
-    throw std::invalid_argument("too many keys: " + std::to_string(keys.size()) +
-                                " (max " + std::to_string(kMaxKeys) + ")");
+    throw std::invalid_argument("too many keys: " + std::to_string(keys.size()) + " (max " +
+                                std::to_string(kMaxKeys) + ")");
   }
   // Check 3: non-decreasing order (equal neighbours are allowed).
   for (std::size_t i = 1; i < keys.size(); ++i) {
@@ -113,8 +113,8 @@ std::vector<Key> sample_queries(KeyView keys, std::size_t num_queries, std::int6
   return out;
 }
 
-std::vector<Key> sample_queries_with_misses(KeyView keys, std::size_t num_queries,
-                                            double miss_rate, std::int64_t seed) {
+std::vector<Key> sample_queries_with_misses(KeyView keys, std::size_t num_queries, double miss_rate,
+                                            std::int64_t seed) {
   if (!(miss_rate >= 0.0 && miss_rate <= 1.0)) {
     throw std::invalid_argument("miss_rate must be in [0,1], got " + std::to_string(miss_rate));
   }

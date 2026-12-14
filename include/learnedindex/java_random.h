@@ -43,9 +43,9 @@ class JavaRandom {
   // Random.next(bits): advance the LCG once and return its top `bits` bits.
   std::int32_t next_bits(int bits) noexcept;
 
-  std::uint64_t seed_;                       // 48-bit LCG state
-  double next_next_gaussian_ = 0.0;          // cached second polar sample
-  bool have_next_next_gaussian_ = false;     // is the cached sample valid?
+  std::uint64_t seed_;                    // 48-bit LCG state
+  double next_next_gaussian_ = 0.0;       // cached second polar sample
+  bool have_next_next_gaussian_ = false;  // is the cached sample valid?
 };
 
 }  // namespace learnedindex

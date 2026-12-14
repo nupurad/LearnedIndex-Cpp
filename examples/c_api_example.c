@@ -15,23 +15,22 @@
 #include "learnedindex/c_api.h"
 
 /* Calls an li_* function; on failure prints status + message and exits 1. */
-#define CHECK(call)                                                             \
-  do {                                                                          \
-    li_status status_ = (call);                                                 \
-    if (status_ != LI_OK) {                                                     \
-      fprintf(stderr, "%s failed: %s: %s\n", #call, li_status_string(status_),  \
-              li_last_error());                                                 \
-      return 1;                                                                 \
-    }                                                                           \
+#define CHECK(call)                                                                              \
+  do {                                                                                           \
+    li_status status_ = (call);                                                                  \
+    if (status_ != LI_OK) {                                                                      \
+      fprintf(stderr, "%s failed: %s: %s\n", #call, li_status_string(status_), li_last_error()); \
+      return 1;                                                                                  \
+    }                                                                                            \
   } while (0)
 
 /* Fails the example with a message if `cond` is false. */
-#define REQUIRE(cond)                                                \
-  do {                                                               \
-    if (!(cond)) {                                                   \
+#define REQUIRE(cond)                                                         \
+  do {                                                                        \
+    if (!(cond)) {                                                            \
       fprintf(stderr, "requirement failed: %s (line %d)\n", #cond, __LINE__); \
-      return 1;                                                      \
-    }                                                                \
+      return 1;                                                               \
+    }                                                                         \
   } while (0)
 
 int main(int argc, char** argv) {
@@ -89,11 +88,12 @@ int main(int argc, char** argv) {
   REQUIRE(missing == NULL);
   REQUIRE(strlen(li_last_error()) > 0);
 
-  printf("c_api_example OK: %s, %llu keys, %llu stage-2 models, %llu model bytes, "
-         "avg window %.1f, library %u.%u.%u\n",
-         path, (unsigned long long)info.key_count, (unsigned long long)info.num_stage2,
-         (unsigned long long)info.model_bytes, info.avg_search_window,
-         li_version() >> 16, (li_version() >> 8) & 0xFFu, li_version() & 0xFFu);
+  printf(
+      "c_api_example OK: %s, %llu keys, %llu stage-2 models, %llu model bytes, "
+      "avg window %.1f, library %u.%u.%u\n",
+      path, (unsigned long long)info.key_count, (unsigned long long)info.num_stage2,
+      (unsigned long long)info.model_bytes, info.avg_search_window, li_version() >> 16,
+      (li_version() >> 8) & 0xFFu, li_version() & 0xFFu);
 
   li_index_free(loaded);
   free(out);

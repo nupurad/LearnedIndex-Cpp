@@ -1,0 +1,166 @@
+# =============================================================================
+# CI: formatting, static analysis, build + test on every platform and SIMD
+# variant, sanitizers, Android cross-build, benchmark smoke runs, and an
+# installed-package consumer test.
+# =============================================================================
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the run it supersedes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CTEST_OUTPUT_ON_FAILURE: "1"
+  CLANG_FORMAT_VERSION: "18.1.8"
+
+jobs:
+  # ---------------------------------------------------------------------------
+  format:
+    name: clang-format
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang-format (pinned)
+        run: pipx install "clang-format==${CLANG_FORMAT_VERSION}"
+      - name: Check formatting
+        run: tools/check_format.sh
+
+  # ---------------------------------------------------------------------------
+  tidy:
+    name: clang-tidy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM 18
+        run: sudo apt-get update && sudo apt-get install -y clang-18 clang-tidy-18
+      - name: Configure (exports compile_commands.json)
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+      - name: Run clang-tidy
+        run: CLANG_TIDY=clang-tidy-18 tools/run_clang_tidy.sh build
+
+  # ---------------------------------------------------------------------------
+  build-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux x86-64: both compilers, plus the AVX2 and scalar kernels.
+          - { name: linux-x86_64-gcc, os: ubuntu-24.04, cc: gcc, cxx: g++, preset: release, bench: true, package: true }
+          - { name: linux-x86_64-clang, os: ubuntu-24.04, cc: clang-18, cxx: clang++-18, preset: release }
+          - { name: linux-x86_64-gcc-avx2, os: ubuntu-24.04, cc: gcc, cxx: g++, preset: release-avx2 }
+          - { name: linux-x86_64-gcc-scalar, os: ubuntu-24.04, cc: gcc, cxx: g++, preset: release-scalar }
+          # Linux AArch64 (native runner): NEON with both compilers, and scalar.
+          - { name: linux-arm64-gcc, os: ubuntu-24.04-arm, cc: gcc, cxx: g++, preset: release, bench: true }
+          - { name: linux-arm64-clang, os: ubuntu-24.04-arm, cc: clang-18, cxx: clang++-18, preset: release }
+          - { name: linux-arm64-gcc-scalar, os: ubuntu-24.04-arm, cc: gcc, cxx: g++, preset: release-scalar }
+          # macOS on Apple Silicon: Apple Clang, NEON, Mach-O export list.
+          - { name: macos-arm64-appleclang, os: macos-14, cc: clang, cxx: clang++, preset: release, bench: true }
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+      # std::pmr (used by ArenaMapIndex) needs macOS 14+ in Apple's libc++.
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Clang 18
+        if: startsWith(matrix.cc, 'clang-')
+        run: sudo apt-get update && sudo apt-get install -y clang-18
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -DLEARNEDINDEX_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }} --parallel 4
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }} --parallel 4
+      - name: Benchmark smoke run
+        if: matrix.bench
+        run: >
+          ./build/${{ matrix.preset }}/li_bench --n 200000 --queries 500000 --warmup 200000 --repeats 3
+          | tee "li_bench-${{ matrix.name }}.txt"
+      - name: Upload benchmark output
+        if: matrix.bench
+        uses: actions/upload-artifact@v4
+        with:
+          name: li_bench-${{ matrix.name }}
+          path: li_bench-${{ matrix.name }}.txt
+      - name: Install, then build a consumer of the installed package
+        if: matrix.package
+        run: |
+          cmake --install build/${{ matrix.preset }} --prefix "$RUNNER_TEMP/li-prefix"
+          cmake -S tests/package_consumer -B "$RUNNER_TEMP/consumer" -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/li-prefix"
+          cmake --build "$RUNNER_TEMP/consumer"
+          "$RUNNER_TEMP/consumer/consumer"
+          "$RUNNER_TEMP/consumer/consumer_cpp"
+
+  # ---------------------------------------------------------------------------
+  # Sanitizers run on Ubuntu 22.04 runners (GCC 11), the same OS and compiler
+  # as the development VM where the ASan/UBSan and TSan presets are verified.
+  # No system settings are changed on the runner.
+  sanitizers:
+    name: ${{ matrix.preset }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [debug-asan, debug-tsan]
+        arch: [x86_64, arm64]
+        include:
+          - { arch: x86_64, os: ubuntu-22.04 }
+          - { arch: arm64, os: ubuntu-22.04-arm }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }} --parallel 4
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }} --parallel 4
+
+  # ---------------------------------------------------------------------------
+  android:
+    name: android-arm64-v8a (NDK r27c, API 24)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Android NDK (pinned)
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27c
+          add-to-path: false
+      # Warnings are reported but not fatal here until a first CI run has
+      # confirmed the NDK (bionic headers, clang 18) builds warning-free;
+      # every host job above already builds with -Werror.
+      - name: Configure (cross-compile)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: cmake --preset android-arm64
+      - name: Build
+        run: cmake --build --preset android-arm64 --parallel 4
+      - name: Check the binaries target AArch64 Android
+        run: |
+          file build/android-arm64/li_bench build/android-arm64/liblearnedindex_c.so
+          file build/android-arm64/li_bench | grep -q "ARM aarch64"
+      # Downloadable binaries: run them on a phone with tools/android_run.sh.
+      - name: Upload Android binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64-v8a-binaries
+          path: |
+            build/android-arm64/li_bench
+            build/android-arm64/li_c_example
+            build/android-arm64/liblearnedindex_c.so
+            build/android-arm64/tests/learnedindex_tests

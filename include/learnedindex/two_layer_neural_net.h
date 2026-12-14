@@ -41,8 +41,8 @@ class TwoLayerNeuralNet {
   //   batch_size     samples per gradient step
   //   learning_rate  SGD step size (in normalised units)
   //   seed           seeds the per-epoch shuffle
-  void train(const Key* xs, const Position* ys, std::size_t n, int epochs,
-             std::size_t batch_size, double learning_rate, std::int64_t seed);
+  void train(const Key* xs, const Position* ys, std::size_t n, int epochs, std::size_t batch_size,
+             double learning_rate, std::int64_t seed);
 
   // Forward pass for one key; returns a position in un-normalised units.
   // Inline because it runs once per lookup.
@@ -52,8 +52,8 @@ class TwoLayerNeuralNet {
     // Step 2: start from the output bias, then add each active hidden unit.
     double y = b2_;
     for (std::size_t j = 0; j < hidden_size_; ++j) {
-      const double z = w1_[j] * x + b1_[j];   // pre-activation of unit j
-      if (z > 0.0) y += w2_[j] * z;           // ReLU: only positive units count
+      const double z = w1_[j] * x + b1_[j];  // pre-activation of unit j
+      if (z > 0.0) y += w2_[j] * z;          // ReLU: only positive units count
     }
     // Step 3: undo the output normalisation, giving an absolute position.
     return y * output_scale_;
@@ -83,9 +83,9 @@ class TwoLayerNeuralNet {
   std::vector<double> w2_;       // hidden -> output weights, length H
   double b2_ = 0.0;              // output bias
 
-  double input_min_ = 0.0;       // smallest training key
-  double input_scale_ = 1.0;     // 1 / (max key - min key)
-  double output_scale_ = 1.0;    // max position - min position
+  double input_min_ = 0.0;     // smallest training key
+  double input_scale_ = 1.0;   // 1 / (max key - min key)
+  double output_scale_ = 1.0;  // max position - min position
 };
 
 }  // namespace learnedindex

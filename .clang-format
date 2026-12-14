@@ -1,0 +1,19 @@
+# clang-format configuration (pinned tool version: clang-format 18.1.8, see
+# tools/check_format.sh). Google style, 100 columns: the style the code
+# was already written in, now enforced by CI.
+BasedOnStyle: Google
+Language: Cpp
+Standard: c++17
+ColumnLimit: 100
+IndentWidth: 2
+DerivePointerAlignment: false
+PointerAlignment: Left
+# Keep the include groups as written (project headers separate from system
+# headers); sort only within each group.
+IncludeBlocks: Preserve
+SortIncludes: CaseSensitive
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: All
+# Pre-processor directives inside #if blocks stay flush left.
+IndentPPDirectives: None

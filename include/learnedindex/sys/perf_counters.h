@@ -34,7 +34,7 @@ enum class PerfEvent {
   kLLCReadMisses,   // last-level-cache read misses (usually go to DRAM)
   kDTLBReadMisses,  // data-TLB read misses (page-table walks)
   // Software (kernel) events: available even without a PMU
-  kTaskClock,       // nanoseconds on CPU
+  kTaskClock,  // nanoseconds on CPU
   kPageFaults,
   kContextSwitches,
 };
@@ -59,7 +59,7 @@ class PerfCounterGroup {
 
   // Opens every requested event that the kernel accepts, counting the
   // calling thread in user space only. Events that fail are skipped.
-  explicit PerfCounterGroup(std::vector<PerfEvent> events = default_hardware_events());
+  explicit PerfCounterGroup(const std::vector<PerfEvent>& events = default_hardware_events());
   ~PerfCounterGroup();
   PerfCounterGroup(PerfCounterGroup&& other) noexcept;
   PerfCounterGroup& operator=(PerfCounterGroup&& other) noexcept;
@@ -85,8 +85,8 @@ class PerfCounterGroup {
  private:
   void close_all() noexcept;
 
-  std::vector<int> fds_;              // fds_[0] is the group leader
-  std::vector<std::uint64_t> ids_;    // kernel ids, to match group reads
+  std::vector<int> fds_;            // fds_[0] is the group leader
+  std::vector<std::uint64_t> ids_;  // kernel ids, to match group reads
   std::vector<PerfEvent> events_;
   std::string error_;
 };

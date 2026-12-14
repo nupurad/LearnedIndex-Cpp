@@ -31,14 +31,16 @@ void* allocate(std::size_t bytes, std::size_t align, PageSize pages) {
                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (raw == MAP_FAILED) throw std::bad_alloc();
     // Step 2: trim the unaligned head and the unused tail, keeping exactly
-    // [aligned, aligned + len).
+    // [aligned, aligned + len). The aligned address is derived by pointer
+    // arithmetic on `raw` (not by casting an integer back to a pointer), so
+    // the compiler keeps the pointer's provenance.
     const auto start = reinterpret_cast<std::uintptr_t>(raw);
-    const std::uintptr_t aligned = round_up(start, kHugePageBytes);
-    const std::size_t head = aligned - start;
+    const std::size_t head = round_up(start, kHugePageBytes) - start;
     const std::size_t tail = kHugePageBytes - head;
+    char* aligned = static_cast<char*>(raw) + head;
     if (head != 0) munmap(raw, head);
-    if (tail != 0) munmap(reinterpret_cast<void*>(aligned + len), tail);
-    void* p = reinterpret_cast<void*>(aligned);
+    if (tail != 0) munmap(aligned + len, tail);
+    void* p = aligned;
     // Step 3: ask for huge pages. The kernel allocates them on first touch.
     // Failure is not fatal: the memory is still usable with 4 KB pages.
     (void)madvise(p, len, MADV_HUGEPAGE);

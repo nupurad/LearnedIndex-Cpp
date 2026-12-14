@@ -1,0 +1,40 @@
+# clang-tidy configuration (LLVM 18; run by tools/run_clang_tidy.sh and CI).
+#
+# A curated set rather than "everything": each family below catches real
+# defects or real performance problems in this kind of code. Excluded checks
+# are listed with the reason, so the policy is reviewable.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  performance-*,
+  -performance-enum-size,
+  modernize-use-nullptr,
+  modernize-use-override,
+  modernize-use-equals-default,
+  modernize-use-equals-delete,
+  modernize-make-unique,
+  modernize-make-shared,
+  readability-container-size-empty,
+  readability-redundant-string-cstr,
+  readability-redundant-smartptr-get,
+  readability-misleading-indentation,
+  readability-inconsistent-declaration-parameter-name,
+  readability-non-const-parameter,
+  misc-unused-using-decls,
+  misc-redundant-expression,
+  misc-misplaced-const,
+  misc-definitions-in-headers,
+  cppcoreguidelines-slicing,
+  cppcoreguidelines-virtual-class-destructor
+# Why the exclusions:
+#   bugprone-easily-swappable-parameters  (lo, hi) / (key, count) pairs are
+#                                         idiomatic here; very noisy.
+#   bugprone-narrowing-conversions        duplicated, more precisely, by the
+#                                         compiler's -Wconversion -Werror.
+#   performance-enum-size                 enum sizes are part of the file and C
+#                                         ABI; shrinking them is not a goal.
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/include/learnedindex/.*'
+FormatStyle: none

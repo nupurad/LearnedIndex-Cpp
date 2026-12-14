@@ -16,10 +16,7 @@
 namespace learnedindex {
 
 TwoLayerNeuralNet::TwoLayerNeuralNet(std::size_t hidden_size, std::int64_t seed)
-    : hidden_size_(hidden_size),
-      w1_(hidden_size),
-      b1_(hidden_size),
-      w2_(hidden_size) {
+    : hidden_size_(hidden_size), w1_(hidden_size), b1_(hidden_size), w2_(hidden_size) {
   if (hidden_size < 1) throw std::invalid_argument("hidden_size must be >= 1");
 
   // He initialisation, the standard choice for ReLU layers. The input layer
@@ -37,8 +34,7 @@ TwoLayerNeuralNet::TwoLayerNeuralNet(std::size_t hidden_size, std::int64_t seed)
 }
 
 void TwoLayerNeuralNet::train(const Key* xs, const Position* ys, std::size_t n, int epochs,
-                              std::size_t batch_size, double learning_rate,
-                              std::int64_t seed) {
+                              std::size_t batch_size, double learning_rate, std::int64_t seed) {
   if (n == 0) throw std::invalid_argument("train: need at least one sample");
   if (batch_size == 0) throw std::invalid_argument("train: batch_size must be >= 1");
   if (n > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max())) {
@@ -118,11 +114,11 @@ void TwoLayerNeuralNet::train(const Key* xs, const Position* ys, std::size_t n, 
         const double d_y = y_out - target;  // dL/dy_out
         db2 += d_y;                         // dL/db2
         for (std::size_t j = 0; j < h; ++j) {
-          dw2[j] += d_y * a1[j];                        // dL/dw2[j]
-          const double d_a1 = d_y * w2_[j];             // dL/da1[j]
-          const double d_z1 = z1[j] > 0.0 ? d_a1 : 0.0; // ReLU gate
-          dw1[j] += d_z1 * x;                           // dL/dw1[j]
-          db1[j] += d_z1;                               // dL/db1[j]
+          dw2[j] += d_y * a1[j];                         // dL/dw2[j]
+          const double d_a1 = d_y * w2_[j];              // dL/da1[j]
+          const double d_z1 = z1[j] > 0.0 ? d_a1 : 0.0;  // ReLU gate
+          dw1[j] += d_z1 * x;                            // dL/dw1[j]
+          db1[j] += d_z1;                                // dL/db1[j]
         }
       }
 
@@ -158,8 +154,7 @@ TwoLayerNeuralNet TwoLayerNeuralNet::from_parameters(std::vector<double> w1, std
 }
 
 std::size_t TwoLayerNeuralNet::memory_bytes() const noexcept {
-  return sizeof(*this) +
-         (w1_.capacity() + b1_.capacity() + w2_.capacity()) * sizeof(double);
+  return sizeof(*this) + (w1_.capacity() + b1_.capacity() + w2_.capacity()) * sizeof(double);
 }
 
 }  // namespace learnedindex

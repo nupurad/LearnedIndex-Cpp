@@ -20,8 +20,7 @@ namespace learnedindex {
 std::string ErrorStats::to_string() const {
   char buf[128];
   std::snprintf(buf, sizeof buf, "ErrorStats{buckets=%zu, avgWindow=%.1f, maxWindow=%lld}",
-                non_empty_buckets, average_window_size,
-                static_cast<long long>(max_window_size));
+                non_empty_buckets, average_window_size, static_cast<long long>(max_window_size));
   return buf;
 }
 
@@ -76,8 +75,8 @@ TwoLayerNeuralNet train_neural_router(KeyView keys, const NeuralStage1::Config& 
   stratified_training_sample(keys, config, xs, ys);
   // Step 2: initialise (He init from `seed`) and train with SGD.
   TwoLayerNeuralNet net(config.hidden_size, config.seed);
-  net.train(xs.data(), ys.data(), xs.size(), config.epochs, config.batch_size,
-            config.learning_rate, config.seed ^ 0x456);
+  net.train(xs.data(), ys.data(), xs.size(), config.epochs, config.batch_size, config.learning_rate,
+            config.seed ^ 0x456);
   return net;
 }
 

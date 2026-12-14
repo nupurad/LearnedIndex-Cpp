@@ -65,8 +65,7 @@ LinearRegression LinearRegression::fit(const Key* xs, const Position* ys, std::s
 LinearRegression LinearRegression::fit_positions(KeyView keys, std::size_t from, std::size_t to) {
   if (from > to || to > keys.size()) {
     throw std::invalid_argument("invalid slice [" + std::to_string(from) + "," +
-                                std::to_string(to) + ") for length " +
-                                std::to_string(keys.size()));
+                                std::to_string(to) + ") for length " + std::to_string(keys.size()));
   }
   // x = keys[from + i], y = its global position from + i.
   return fit_impl(

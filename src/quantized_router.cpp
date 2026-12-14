@@ -117,7 +117,9 @@ void NeuralW8A16Stage1::train(KeyView keys, const Config& config) {
   for (const Key k : xs) {
     double x = (static_cast<double>(k) - input_min_) * input_scale_;
     x = (x > 0.0) ? (x < 1.0 ? x : 1.0) : 0.0;
-    const auto xq = static_cast<std::int32_t>(x * kInputOne + 0.5);
+    // Same quantisation expression as predict() (see the note there).
+    const auto xq =
+        static_cast<std::int32_t>(x * kInputOne + 0.5);  // NOLINT(bugprone-incorrect-roundings)
     for (std::size_t j = 0; j < h; ++j) {
       const std::int64_t z = static_cast<std::int64_t>(w1q_[j]) * xq + b1q_[j];
       z_max = std::max(z_max, z);
@@ -126,7 +128,10 @@ void NeuralW8A16Stage1::train(KeyView keys, const Config& config) {
   // requant: int32 pre-activation -> int16 activation. s_h is the real value
   // of one int16 step. It is derived from the float requant actually used at
   // inference, so dequantisation matches it exactly.
-  requant_ = z_max > 0 ? static_cast<float>(static_cast<double>(simd::kHiddenCap) / static_cast<double>(z_max)) : 1.0f;
+  requant_ =
+      z_max > 0
+          ? static_cast<float>(static_cast<double>(simd::kHiddenCap) / static_cast<double>(z_max))
+          : 1.0f;
   const double s_h = s_z / static_cast<double>(requant_);
 
   // ---- Step 4: layer 2, int8 weights, int32 accumulator ---------------------

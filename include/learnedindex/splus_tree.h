@@ -40,11 +40,11 @@ namespace learnedindex {
 
 class SPlusTree {
  public:
-  static constexpr std::size_t kNodeKeys = 16;            // B: keys per node
-  static constexpr std::size_t kFanout = kNodeKeys + 1;   // children per internal node
-  static constexpr std::size_t kNodeAlign = 128;          // byte alignment of the node array
-  static constexpr std::size_t kMaxLevels = 16;           // 17^15 nodes is far beyond kMaxKeys
-  static constexpr std::size_t kBatchGroup = 16;          // queries interleaved per batch group
+  static constexpr std::size_t kNodeKeys = 16;           // B: keys per node
+  static constexpr std::size_t kFanout = kNodeKeys + 1;  // children per internal node
+  static constexpr std::size_t kNodeAlign = 128;         // byte alignment of the node array
+  static constexpr std::size_t kMaxLevels = 16;          // 17^15 nodes is far beyond kMaxKeys
+  static constexpr std::size_t kBatchGroup = 16;         // queries interleaved per batch group
 
   // `pages` selects 4 KB (default) or 2 MB transparent huge pages for the
   // node array (Linux only; elsewhere it is ignored).
@@ -77,13 +77,15 @@ class SPlusTree {
 
  private:
   // First key of level `level` (0 = root) inside nodes_.
-  const Key* level_ptr(std::size_t level) const noexcept { return nodes_.data() + level_offset_[level]; }
+  const Key* level_ptr(std::size_t level) const noexcept {
+    return nodes_.data() + level_offset_[level];
+  }
 
-  sys::PageVector<Key, kNodeAlign> nodes_;          // every level, root first
-  sys::PageSize pages_ = sys::PageSize::kDefault;   // page size of nodes_
+  sys::PageVector<Key, kNodeAlign> nodes_;              // every level, root first
+  sys::PageSize pages_ = sys::PageSize::kDefault;       // page size of nodes_
   std::array<std::size_t, kMaxLevels> level_offset_{};  // start of each level, in keys
-  std::size_t height_ = 0;                          // number of levels incl. leaves
-  std::size_t n_ = 0;                               // real (unpadded) key count
+  std::size_t height_ = 0;                              // number of levels incl. leaves
+  std::size_t n_ = 0;                                   // real (unpadded) key count
 };
 
 inline Position SPlusTree::lookup(Key key) const noexcept {

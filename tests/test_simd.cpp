@@ -33,10 +33,18 @@ std::vector<li::Key> random_keys(std::mt19937_64& rng, std::size_t n) {
   std::vector<li::Key> v(n);
   for (auto& k : v) {
     switch (rng() % 8) {
-      case 0: k = std::numeric_limits<li::Key>::min(); break;
-      case 1: k = std::numeric_limits<li::Key>::max(); break;
-      case 2: k = static_cast<li::Key>(rng() % 5) - 2; break;  // small, with duplicates
-      default: k = static_cast<li::Key>(rng()); break;
+      case 0:
+        k = std::numeric_limits<li::Key>::min();
+        break;
+      case 1:
+        k = std::numeric_limits<li::Key>::max();
+        break;
+      case 2:
+        k = static_cast<li::Key>(rng() % 5) - 2;
+        break;  // small, with duplicates
+      default:
+        k = static_cast<li::Key>(rng());
+        break;
     }
   }
   return v;
@@ -105,7 +113,8 @@ TEST(Simd, W8A16MlpMatchesScalar) {
     for (std::size_t j = 0; j < h; ++j) {
       w1[j] = static_cast<std::int8_t>(static_cast<int>(rng() % 255) - 127);
       w2[j] = static_cast<std::int8_t>(static_cast<int>(rng() % 255) - 127);
-      b1[j] = static_cast<std::int32_t>(static_cast<std::int64_t>(rng() % (2ULL << 30)) - (1LL << 30));
+      b1[j] =
+          static_cast<std::int32_t>(static_cast<std::int64_t>(rng() % (2ULL << 30)) - (1LL << 30));
     }
     for (int trial = 0; trial < 2000; ++trial) {
       const auto xq = static_cast<std::int32_t>(rng() % ((1u << 22) + 1));
@@ -125,12 +134,14 @@ TEST(Search, BranchlessLowerBoundMatchesStd) {
     std::sort(keys.begin(), keys.end());
     const auto probes = random_keys(rng, 16);
     for (const li::Key q : probes) {
-      const auto expected = static_cast<std::size_t>(std::lower_bound(keys.begin(), keys.end(), q) - keys.begin());
+      const auto expected =
+          static_cast<std::size_t>(std::lower_bound(keys.begin(), keys.end(), q) - keys.begin());
       ASSERT_EQ(li::detail::branchless_lower_bound(keys.data(), n, q), expected);
     }
     // Every present key, too.
     for (const li::Key q : keys) {
-      const auto expected = static_cast<std::size_t>(std::lower_bound(keys.begin(), keys.end(), q) - keys.begin());
+      const auto expected =
+          static_cast<std::size_t>(std::lower_bound(keys.begin(), keys.end(), q) - keys.begin());
       ASSERT_EQ(li::detail::branchless_lower_bound(keys.data(), n, q), expected);
     }
   }

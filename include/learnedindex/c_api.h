@@ -27,13 +27,13 @@
 #include <stdint.h>
 
 #if defined(_WIN32)
-#  if defined(LEARNEDINDEX_C_BUILDING)
-#    define LI_API __declspec(dllexport)
-#  else
-#    define LI_API __declspec(dllimport)
-#  endif
+#if defined(LEARNEDINDEX_C_BUILDING)
+#define LI_API __declspec(dllexport)
 #else
-#  define LI_API __attribute__((visibility("default")))
+#define LI_API __declspec(dllimport)
+#endif
+#else
+#define LI_API __attribute__((visibility("default")))
 #endif
 
 #ifdef __cplusplus
@@ -70,10 +70,10 @@ LI_API const char* li_last_error(void);
 /* ---- building ------------------------------------------------------------- */
 
 typedef enum li_router {
-  LI_ROUTER_LINEAR = 0,       /* linear regression router (fastest to build) */
-  LI_ROUTER_NEURAL_F64 = 1,   /* 2-layer ReLU network, double precision */
-  LI_ROUTER_NEURAL_F32 = 2,   /* same network, float32 SIMD inference */
-  LI_ROUTER_NEURAL_W8A16 = 3  /* same network, int8 weights / int16 activations */
+  LI_ROUTER_LINEAR = 0,      /* linear regression router (fastest to build) */
+  LI_ROUTER_NEURAL_F64 = 1,  /* 2-layer ReLU network, double precision */
+  LI_ROUTER_NEURAL_F32 = 2,  /* same network, float32 SIMD inference */
+  LI_ROUTER_NEURAL_W8A16 = 3 /* same network, int8 weights / int16 activations */
 } li_router;
 
 /* Struct fields that hold enum values are declared as fixed-width uint32_t,
@@ -81,12 +81,12 @@ typedef enum li_router {
  * -fshort-enums), and an out-of-range value must be rejectable without
  * undefined behaviour on the C++ side. */
 typedef struct li_build_config {
-  uint32_t struct_size;    /* = sizeof(li_build_config); set by li_build_config_init */
-  uint32_t router;         /* an li_router value */
-  uint64_t num_stage2;     /* stage-2 models (default 10000) */
-  uint32_t hidden_size;    /* neural routers: hidden units (default 16) */
-  uint32_t epochs;         /* neural routers: SGD epochs (default 100) */
-  uint32_t threads;        /* build threads; 0 = 1 (the model is identical for any value) */
+  uint32_t struct_size; /* = sizeof(li_build_config); set by li_build_config_init */
+  uint32_t router;      /* an li_router value */
+  uint64_t num_stage2;  /* stage-2 models (default 10000) */
+  uint32_t hidden_size; /* neural routers: hidden units (default 16) */
+  uint32_t epochs;      /* neural routers: SGD epochs (default 100) */
+  uint32_t threads;     /* build threads; 0 = 1 (the model is identical for any value) */
 } li_build_config;
 
 /* Fills `config` with defaults (including struct_size). */
@@ -106,11 +106,11 @@ LI_API li_status li_index_build(const int64_t* keys, uint64_t count, const li_bu
 LI_API li_status li_index_save(const li_index* index, const char* path, int include_keys);
 
 typedef struct li_load_options {
-  uint32_t struct_size;      /* = sizeof(li_load_options); set by li_load_options_init */
-  int use_mmap;              /* 1 (default): zero-copy mmap; 0: read into memory */
-  int verify_checksums;      /* 1 (default): verify every section's CRC-32C */
-  const int64_t* keys;       /* keys for a file saved without them (borrowed: */
-  uint64_t key_count;        /*   must outlive the index), else NULL / 0 */
+  uint32_t struct_size; /* = sizeof(li_load_options); set by li_load_options_init */
+  int use_mmap;         /* 1 (default): zero-copy mmap; 0: read into memory */
+  int verify_checksums; /* 1 (default): verify every section's CRC-32C */
+  const int64_t* keys;  /* keys for a file saved without them (borrowed: */
+  uint64_t key_count;   /*   must outlive the index), else NULL / 0 */
 } li_load_options;
 
 LI_API void li_load_options_init(li_load_options* options);
@@ -132,13 +132,13 @@ LI_API li_status li_index_lookup_batch(const li_index* index, const int64_t* key
 /* ---- introspection ----------------------------------------------------------- */
 
 typedef struct li_index_info {
-  uint32_t struct_size;      /* set by the caller to sizeof(li_index_info) */
-  uint32_t router;           /* an li_router value */
+  uint32_t struct_size; /* set by the caller to sizeof(li_index_info) */
+  uint32_t router;      /* an li_router value */
   uint64_t key_count;
   uint64_t num_stage2;
-  uint64_t model_bytes;      /* router + stage-2 table */
-  int memory_mapped;         /* 1 if served zero-copy from an mmap'd file */
-  double avg_search_window;  /* mean error-window size over non-empty buckets */
+  uint64_t model_bytes;     /* router + stage-2 table */
+  int memory_mapped;        /* 1 if served zero-copy from an mmap'd file */
+  double avg_search_window; /* mean error-window size over non-empty buckets */
   int64_t max_search_window;
 } li_index_info;
 

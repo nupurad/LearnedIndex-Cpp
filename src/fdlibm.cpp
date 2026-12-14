@@ -77,16 +77,16 @@ double fdlibm_log(double x) noexcept {
   std::int32_t k = 0;
 
   // Special cases: zero, negative, subnormal, inf/NaN.
-  if (hx < 0x00100000) {                          // x < 2^-1022
+  if (hx < 0x00100000) {  // x < 2^-1022
     if (((static_cast<std::uint32_t>(hx) & 0x7fffffffU) | lx) == 0) {
       return -std::numeric_limits<double>::infinity();  // log(+-0) = -inf
     }
     if (hx < 0) return std::numeric_limits<double>::quiet_NaN();  // log(neg) = NaN
-    k -= 54;                                      // subnormal: scale up
+    k -= 54;                                                      // subnormal: scale up
     x *= two54;
     hx = hi_word_signed(x);
   }
-  if (hx >= 0x7ff00000) return x + x;             // inf or NaN
+  if (hx >= 0x7ff00000) return x + x;  // inf or NaN
 
   // Split off the binary exponent k, and normalise x into [sqrt(2)/2, sqrt(2)).
   k += (hx >> 20) - 1023;
@@ -139,17 +139,17 @@ double fdlibm_exp(double x) noexcept {
   constexpr double one = 1.0;
   constexpr double halF[2] = {0.5, -0.5};
   constexpr double huge = 1.0e+300;
-  constexpr double twom1000 = 9.33263618503218878990e-302;      // 2^-1000
-  constexpr double o_threshold = 7.09782712893383973096e+02;    // 0x40862E42 FEFA39EF
-  constexpr double u_threshold = -7.45133219101941108420e+02;   // 0xc0874910 D52D3051
+  constexpr double twom1000 = 9.33263618503218878990e-302;     // 2^-1000
+  constexpr double o_threshold = 7.09782712893383973096e+02;   // 0x40862E42 FEFA39EF
+  constexpr double u_threshold = -7.45133219101941108420e+02;  // 0xc0874910 D52D3051
   constexpr double ln2HI[2] = {6.93147180369123816490e-01, -6.93147180369123816490e-01};
   constexpr double ln2LO[2] = {1.90821492927058770002e-10, -1.90821492927058770002e-10};
-  constexpr double invln2 = 1.44269504088896338700e+00;         // 0x3ff71547 652b82fe
-  constexpr double P1 = 1.66666666666666019037e-01;             // 0x3FC55555 5555553E
-  constexpr double P2 = -2.77777777770155933842e-03;            // 0xBF66C16C 16BEBD93
-  constexpr double P3 = 6.61375632143793436117e-05;             // 0x3F11566A AF25DE2C
-  constexpr double P4 = -1.65339022054652515390e-06;            // 0xBEBBBD41 C5D26BF1
-  constexpr double P5 = 4.13813679705723846039e-08;             // 0x3E663769 72BEA4D0
+  constexpr double invln2 = 1.44269504088896338700e+00;  // 0x3ff71547 652b82fe
+  constexpr double P1 = 1.66666666666666019037e-01;      // 0x3FC55555 5555553E
+  constexpr double P2 = -2.77777777770155933842e-03;     // 0xBF66C16C 16BEBD93
+  constexpr double P3 = 6.61375632143793436117e-05;      // 0x3F11566A AF25DE2C
+  constexpr double P4 = -1.65339022054652515390e-06;     // 0xBEBBBD41 C5D26BF1
+  constexpr double P5 = 4.13813679705723846039e-08;      // 0x3E663769 72BEA4D0
 
   double hi = 0.0;
   double lo = 0.0;
@@ -160,30 +160,30 @@ double fdlibm_exp(double x) noexcept {
   hx &= 0x7fffffffU;                        // high word of |x|
 
   // Non-finite and out-of-range arguments.
-  if (hx >= 0x40862E42U) {                  // |x| >= 709.78...
+  if (hx >= 0x40862E42U) {  // |x| >= 709.78...
     if (hx >= 0x7ff00000U) {
       if (((hx & 0xfffffU) | lo_word(x)) != 0) return x + x;  // NaN
       return (xsb == 0) ? x : 0.0;                            // exp(+-inf) = {inf, 0}
     }
-    if (x > o_threshold) return huge * huge;            // overflow -> inf
-    if (x < u_threshold) return twom1000 * twom1000;    // underflow -> 0
+    if (x > o_threshold) return huge * huge;          // overflow -> inf
+    if (x < u_threshold) return twom1000 * twom1000;  // underflow -> 0
   }
 
   // Argument reduction: x = k*ln2 + (hi - lo).
-  if (hx > 0x3fd62e42U) {                   // |x| > 0.5 ln2
-    if (hx < 0x3FF0A2B2U) {                 // and |x| < 1.5 ln2
+  if (hx > 0x3fd62e42U) {    // |x| > 0.5 ln2
+    if (hx < 0x3FF0A2B2U) {  // and |x| < 1.5 ln2
       hi = x - ln2HI[xsb];
       lo = ln2LO[xsb];
       k = 1 - static_cast<std::int32_t>(xsb) - static_cast<std::int32_t>(xsb);
     } else {
       k = static_cast<std::int32_t>(invln2 * x + halF[xsb]);
       const double t = static_cast<double>(k);
-      hi = x - t * ln2HI[0];                // t*ln2HI is exact here
+      hi = x - t * ln2HI[0];  // t*ln2HI is exact here
       lo = t * ln2LO[0];
     }
     x = hi - lo;
-  } else if (hx < 0x3e300000U) {            // |x| < 2^-28
-    if (huge + x > one) return one + x;     // exp(tiny) = 1 + tiny (inexact)
+  } else if (hx < 0x3e300000U) {         // |x| < 2^-28
+    if (huge + x > one) return one + x;  // exp(tiny) = 1 + tiny (inexact)
   } else {
     k = 0;
   }

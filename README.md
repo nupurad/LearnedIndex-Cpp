@@ -1,5 +1,7 @@
 # LearnedIndex
 
+[![CI](https://github.com/nupurad/LearnedIndex-Cpp/actions/workflows/ci.yml/badge.svg)](https://github.com/nupurad/LearnedIndex-Cpp/actions/workflows/ci.yml)
+
 A C++17 implementation of the **Recursive Model Index (RMI)** from
 Kraska et al., *"The Case for Learned Index Structures"* (SIGMOD 2018),
 benchmarked against traditional and hardware-tuned indexes on synthetic
@@ -36,6 +38,12 @@ on-device ML model:
 - multithreaded lookups;
 - a parallel training build that is bit-identical to the serial one.
 
+**Phase 5** adds the platform and CI work:
+- an Android arm64-v8a cross-compile preset;
+- GitHub Actions CI on Linux x86-64 and arm64, macOS and Android;
+- enforced clang-format and clang-tidy;
+- release packages on every tag.
+
 Every earlier structure is kept as a baseline, so each optimisation has a
 measured before/after.
 
@@ -67,6 +75,10 @@ measured before/after.
 | `include/learnedindex/sys/mapped_file.h`, `detail/crc32c.h`, `detail/byte_io.h`, `errors.h` | **Phase 4.** `mmap` wrapper, CRC-32C (hardware or slicing-by-8), bounds-checked readers, typed file errors. |
 | `examples/c_api_example.c` | **Phase 4.** End-to-end use of the C API from plain C11 (also a CTest test). |
 | `cmake/learnedindex_c.map`, `cmake/CheckExports.cmake` | **Phase 4.** Linker version script, and a test that only `li_*` symbols are exported. |
+| `.github/workflows/ci.yml`, `release.yml` | **Phase 5.** CI matrix (format, tidy, Linux x86-64/arm64 GCC/Clang/scalar/AVX2, macOS, ASan/TSan, Android) and release packaging on tags. |
+| `.clang-format`, `.clang-tidy`, `tools/check_format.sh`, `tools/run_clang_tidy.sh` | **Phase 5.** Enforced code style (clang-format 18.1.8, pinned) and a curated static-analysis policy (LLVM 18). |
+| `tools/android_run.sh` | **Phase 5.** Pushes the Android build to a phone over `adb` and runs the tests and benchmark. |
+| `tests/package_consumer/` | **Phase 5.** A separate CMake project that builds against the *installed* package (C and C++). |
 | `tools/callgrind_lookup.sh` | **Phase 3.** Simulated per-lookup cache/branch misses where hardware counters are unavailable. |
 | `tools/treemap_experiment/TreeMapLayout.java` | **Phase 3.** Java-side harness for the TreeMap experiment (not part of the library). |
 | `include/learnedindex/java_random.h`, `src/java_random.cpp` | Bit-exact port of `java.util.Random`. |
@@ -552,6 +564,92 @@ Findings:
   and C enum sizes are compiler-dependent. Struct fields that carry enum
   values are therefore `uint32_t`.
 
+## Phase 5: platforms and CI
+
+### Continuous integration
+
+Every push and pull request runs `.github/workflows/ci.yml`:
+
+| Job | Runner | What it proves |
+| --- | --- | --- |
+| clang-format | Ubuntu 24.04 | Every C/C++ file matches `.clang-format` (clang-format 18.1.8, pinned). |
+| clang-tidy | Ubuntu 24.04 | Zero findings under the `.clang-tidy` policy (LLVM 18). |
+| linux-x86_64 gcc / clang / gcc-avx2 / gcc-scalar | Ubuntu 24.04 | Build with `-Werror` and all tests, for both compilers and every x86 SIMD variant. |
+| linux-arm64 gcc / clang / gcc-scalar | Ubuntu 24.04 arm64 | Same, natively on AArch64 (NEON and scalar). |
+| macos-arm64-appleclang | macOS 14, Apple Silicon | Apple Clang, Mach-O exported-symbols list, `std::pmr` on Apple's libc++. |
+| debug-asan / debug-tsan × x86_64 / arm64 | Ubuntu 22.04 | AddressSanitizer + UBSan and ThreadSanitizer on both architectures. |
+| android-arm64-v8a | Ubuntu 24.04 + NDK r27c | Cross-compiles the library, C API, tests and benchmark for Android API 24. |
+
+On top of the matrix:
+- the gcc x86-64 job installs the package and builds
+  `tests/package_consumer` against it;
+- the Linux and macOS jobs upload a small `li_bench` run as an artifact,
+  so every commit has comparable numbers;
+- the Android job uploads ready-to-run binaries.
+
+Pushing a `phase-*` or `v*` tag runs `.github/workflows/release.yml`. It
+attaches installable packages for Linux x86-64, Linux arm64, macOS arm64
+and Android arm64-v8a to a GitHub Release, each with headers, both
+libraries, the CMake package files and `li_bench`.
+
+### Android
+
+```bash
+export ANDROID_NDK_HOME=/path/to/android-ndk-r27c      # NDK r26 or newer
+cmake --preset android-arm64 && cmake --build --preset android-arm64 -j
+tools/android_run.sh --bench                            # needs a phone with USB debugging
+```
+
+The preset targets arm64-v8a, API 24 (Android 7.0) and a static libc++, so
+each binary is self-contained. Test discovery is skipped when
+cross-compiling, because CMake cannot run an Android binary on the build
+host. `tools/android_run.sh` pushes the tests, the C API example and
+`li_bench` to `/data/local/tmp` and runs them there. On a Snapdragon device
+this gives real NEON numbers. Android sets `perf_event_paranoid=3`, so
+`li_bench` reports `getrusage` figures instead of hardware counters unless
+the device is rooted. If you don't have the NDK, download the
+`android-arm64-v8a-binaries` artifact from any CI run instead of building.
+
+### Code style and static analysis
+
+```bash
+pip install clang-format==18.1.8
+tools/check_format.sh            # what CI runs; --fix rewrites files
+tools/run_clang_tidy.sh build    # needs compile_commands.json (every preset exports it)
+```
+
+The codebase was reformatted once, and every clang-tidy finding was fixed
+or explicitly justified. The fixes that changed real code:
+- `DeployedIndex` dispatches with a switch instead of `std::visit`, which
+  can throw inside `noexcept` functions;
+- the huge-page allocator derives its aligned pointer by pointer
+  arithmetic instead of an integer-to-pointer cast, so the compiler keeps
+  pointer provenance;
+- bit-exact model comparisons compare the bits of doubles instead of using
+  `memcmp`;
+- `li_bench` catches exceptions in `main`.
+
+The few intentional patterns, such as round-half-up via `+ 0.5` (which
+build and lookup must share exactly), carry a `NOLINT` with the reason.
+
+### What was verified before CI existed
+
+The workflows are written but have not run on GitHub yet: the first push
+runs them.
+- **Built and tested locally:** every Linux job's configuration on AArch64
+  (GCC 11: release, scalar, ASan/UBSan, TSan) and x86-64 (GCC 13 + AVX2,
+  Clang 18), plus the clang-tidy run, the format check and the
+  package-consumer build.
+- **Validated by a structural check:** the workflow files themselves
+  (valid YAML, every matrix variable, preset and path they reference
+  exists).
+- **Untested so far:** the Android job, because the NDK cannot be
+  downloaded in the development environment, and the macOS job, which you
+  can reproduce on a Mac with
+  `cmake --preset release -DLEARNEDINDEX_WARNINGS_AS_ERRORS=ON`. The
+  Android job builds without `-Werror` until that first run confirms the
+  NDK build is warning-free.
+
 ## Verification
 
 The tests pin the C++ results to values captured from the original Java
@@ -630,7 +728,7 @@ suite passes under AddressSanitizer + UndefinedBehaviorSanitizer with
 | 2 | Memory layout and SIMD: pointer-free cache-aligned S+tree, aligned stage-2 records, branchless search, prefetching and batched lookups, ARM NEON / x86 AVX2 kernels, float32 and W8A16 quantised routers | **done** |
 | 3 | Linux: `perf_event_open` counters per lookup (getrusage fallback, callgrind tool), CPU pinning to the fastest core, 2 MB transparent huge pages, sanitizer presets, std::map vs TreeMap investigation | **done** |
 | 4 | Edge deployment: versioned, checksummed model file loaded zero-copy with `mmap`, C API shared library (only `li_*` exported), deterministic parallel build, multithreaded lookups | **done** |
-| 5 | Platform and CI: Android NDK arm64-v8a preset, GitHub Actions (x86-64 + arm64, GCC + Clang), clang-format / clang-tidy | planned |
+| 5 | Platform and CI: Android NDK arm64-v8a preset + `adb` runner, GitHub Actions on Linux x86-64/arm64 (GCC, Clang, SIMD variants, sanitizers), macOS and Android, enforced clang-format / clang-tidy, release packages on tags | **done** |
 
 ## Reference
 

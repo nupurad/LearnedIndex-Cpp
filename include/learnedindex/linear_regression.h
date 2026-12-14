@@ -32,9 +32,7 @@ class LinearRegression {
   static LinearRegression fit_positions(KeyView keys, std::size_t from, std::size_t to);
 
   // Predicted y for key x. Inline because it sits on the lookup hot path.
-  double predict(Key x) const noexcept {
-    return slope_ * static_cast<double>(x) + intercept_;
-  }
+  double predict(Key x) const noexcept { return slope_ * static_cast<double>(x) + intercept_; }
 
   double slope() const noexcept { return slope_; }
   double intercept() const noexcept { return intercept_; }
@@ -44,8 +42,8 @@ class LinearRegression {
   std::string to_string() const;
 
  private:
-  double slope_ = 0.0;          // dy/dx
-  double intercept_ = 0.0;      // y at x = 0
+  double slope_ = 0.0;            // dy/dx
+  double intercept_ = 0.0;        // y at x = 0
   std::size_t sample_count_ = 0;  // number of points the model was fitted on
 };
 

@@ -47,8 +47,13 @@ void expect_batch_matches_single(const Index& index, const std::vector<li::Key>&
 
 TEST(SPlusTree, HeightFollowsFanout) {
   // 16 keys per leaf, 17 children per internal node.
-  const std::pair<std::size_t, std::size_t> cases[] = {
-      {1, 1}, {16, 1}, {17, 2}, {16 * 17, 2}, {16 * 17 + 1, 3}, {16 * 17 * 17, 3}, {16 * 17 * 17 + 1, 4}};
+  const std::pair<std::size_t, std::size_t> cases[] = {{1, 1},
+                                                       {16, 1},
+                                                       {17, 2},
+                                                       {16 * 17, 2},
+                                                       {16 * 17 + 1, 3},
+                                                       {16 * 17 * 17, 3},
+                                                       {16 * 17 * 17 + 1, 4}};
   for (const auto& [n, height] : cases) {
     li::SPlusTree t;
     t.build(li::data::sequential(n, 0));
@@ -63,7 +68,8 @@ TEST(SPlusTree, NodeArrayIsAlignedAndCompact) {
   EXPECT_EQ(reinterpret_cast<std::uintptr_t>(t.data()) % li::SPlusTree::kNodeAlign, 0u);
   // Leaves are a padded copy of the keys; internal levels add about 1/16.
   // Memory is well under the Phase-1 B+tree's 12 bytes/key.
-  const double bytes_per_key = static_cast<double>(t.memory_bytes()) / static_cast<double>(keys.size());
+  const double bytes_per_key =
+      static_cast<double>(t.memory_bytes()) / static_cast<double>(keys.size());
   EXPECT_LT(bytes_per_key, 8.7);
 }
 
@@ -120,8 +126,7 @@ TEST(FastRMI, ExactBoundsAreTighterThanPhase1) {
   li::FastLinearRMI fast(1000);
   phase1.build(keys);
   fast.build(keys);
-  EXPECT_LT(fast.error_stats().average_window_size,
-            phase1.error_stats().average_window_size - 1.5);
+  EXPECT_LT(fast.error_stats().average_window_size, phase1.error_stats().average_window_size - 1.5);
 }
 
 TEST(FastRMI, BatchMatchesSingleForEveryRouter) {

@@ -140,11 +140,11 @@ bool glob_match(const char* pattern, const char* text) {
 // ---------------------------------------------------------------------------
 struct Run {
   const Options& opt;
-  li::KeyView keys;                         // the keys indexes are built on
-  const std::vector<li::Key>& queries;      // hit-only query stream
+  li::KeyView keys;                            // the keys indexes are built on
+  const std::vector<li::Key>& queries;         // hit-only query stream
   const std::vector<li::Position>& reference;  // correct answers (binary search)
-  sys::PerfCounterGroup* perf;              // null when counters are off/unavailable
-  sys::ThreadUsage* disturbance;            // accumulated usage during timed passes
+  sys::PerfCounterGroup* perf;                 // null when counters are off/unavailable
+  sys::ThreadUsage* disturbance;               // accumulated usage during timed passes
 
   bool selected(const std::string& label) const {
     return opt.only.empty() || glob_match(opt.only.c_str(), label.c_str());
@@ -279,15 +279,17 @@ void bench_batch(const Index& index, const std::string& base_label, const Run& r
   // Step 1: correctness of the batched path.
   index.lookup_batch(run.queries.data(), q, out.data());
   std::size_t mismatches = 0;
-  for (std::size_t i = 0; i < q; ++i) mismatches += static_cast<std::size_t>(out[i] != run.reference[i]);
+  for (std::size_t i = 0; i < q; ++i)
+    mismatches += static_cast<std::size_t>(out[i] != run.reference[i]);
   if (mismatches > 0) {
-    std::fprintf(stderr, "  !! %s had %zu mismatches - TIMING BELOW IS UNRELIABLE\n",
-                 label.c_str(), mismatches);
+    std::fprintf(stderr, "  !! %s had %zu mismatches - TIMING BELOW IS UNRELIABLE\n", label.c_str(),
+                 mismatches);
   }
 
   // Step 2: warm-up (one partial pass), then the timed passes.
   index.lookup_batch(run.queries.data(), std::min(run.opt.warmup, q), out.data());
-  const double ns = measure(run, [&] { timed_batch_pass(index, run.queries.data(), q, out.data()); });
+  const double ns =
+      measure(run, [&] { timed_batch_pass(index, run.queries.data(), q, out.data()); });
   do_not_optimize(out[q / 2]);
 
   print_row(label, -1.0, ns, index.memory_bytes());
@@ -323,14 +325,23 @@ double best_ms(int reps, Fn&& fn) {
   return best;
 }
 
+// Bit-for-bit equality of two doubles (distinguishes -0.0 from +0.0, and
+// treats identical NaN payloads as equal, unlike ==).
+bool same_bits(double a, double b) {
+  std::uint64_t x;
+  std::uint64_t y;
+  std::memcpy(&x, &a, sizeof x);
+  std::memcpy(&y, &b, sizeof y);
+  return x == y;
+}
+
 // True when two FastRMIs hold the same stage-2 models (padding ignored).
 template <class Rmi>
 bool same_model(const Rmi& a, const Rmi& b) {
   for (std::size_t m = 0; m < a.num_stage2_models(); ++m) {
     const auto& x = a.stage2_data()[m];
     const auto& y = b.stage2_data()[m];
-    if (std::memcmp(&x.slope, &y.slope, sizeof x.slope) != 0 ||
-        std::memcmp(&x.intercept, &y.intercept, sizeof x.intercept) != 0 ||
+    if (!same_bits(x.slope, y.slope) || !same_bits(x.intercept, y.intercept) ||
         x.min_error != y.min_error || x.max_error != y.max_error) {
       return false;
     }
@@ -382,9 +393,10 @@ void run_deployment(const char* dataset, const std::vector<li::Key>& keys,
   li::FastNeuralRMIW8A16 w8_1(opt.rmi_stage2, nn_cfg), w8_n(opt.rmi_stage2, nn_cfg);
   const double w8_ms_1 = best_ms(1, [&] { w8_1.build(keys, 1); });
   const double w8_ms_n = best_ms(1, [&] { w8_n.build(keys, sweep.back()); });
-  std::printf("   build, FastRMI w8a16:   1T %.1f ms   %zuT %.1f ms   (models identical: %s; "
-              "router SGD is serial)\n",
-              w8_ms_1, sweep.back(), w8_ms_n, same_model(w8_1, w8_n) ? "yes" : "NO");
+  std::printf(
+      "   build, FastRMI w8a16:   1T %.1f ms   %zuT %.1f ms   (models identical: %s; "
+      "router SGD is serial)\n",
+      w8_ms_1, sweep.back(), w8_ms_n, same_model(w8_1, w8_n) ? "yes" : "NO");
   if (main_cpu >= 0) sys::pin_current_thread(main_cpu);  // back to the timing core
 
   // ---- 2. Model file: size and save time ------------------------------------
@@ -397,7 +409,8 @@ void run_deployment(const char* dataset, const std::vector<li::Key>& keys,
   namespace fs = std::filesystem;
   const fs::path dir = fs::temp_directory_path();
   const std::string with_keys = (dir / (std::string("li_bench_") + dataset + ".lim")).string();
-  const std::string model_only = (dir / (std::string("li_bench_") + dataset + "_model.lim")).string();
+  const std::string model_only =
+      (dir / (std::string("li_bench_") + dataset + "_model.lim")).string();
   li::SaveOptions no_keys;
   no_keys.include_keys = false;
   const double save_ms = best_ms(3, [&] { deployed.save(with_keys); });
@@ -413,11 +426,14 @@ void run_deployment(const char* dataset, const std::vector<li::Key>& keys,
   li::LoadOptions copy_verify;
   copy_verify.use_mmap = false;
   const double load_mmap = best_ms(5, [&] { (void)li::DeployedIndex::load(with_keys, mmap_fast); });
-  const double load_mmap_crc = best_ms(5, [&] { (void)li::DeployedIndex::load(with_keys, mmap_verify); });
-  const double load_copy_crc = best_ms(5, [&] { (void)li::DeployedIndex::load(with_keys, copy_verify); });
-  std::printf("   load:                   mmap %.3f ms | mmap + CRC-32C %.2f ms | read + copy + CRC %.2f ms"
-              "   (CRC: %s)\n",
-              load_mmap, load_mmap_crc, load_copy_crc, li::detail::crc32c_implementation());
+  const double load_mmap_crc =
+      best_ms(5, [&] { (void)li::DeployedIndex::load(with_keys, mmap_verify); });
+  const double load_copy_crc =
+      best_ms(5, [&] { (void)li::DeployedIndex::load(with_keys, copy_verify); });
+  std::printf(
+      "   load:                   mmap %.3f ms | mmap + CRC-32C %.2f ms | read + copy + CRC %.2f ms"
+      "   (CRC: %s)\n",
+      load_mmap, load_mmap_crc, load_copy_crc, li::detail::crc32c_implementation());
 
   // ---- 4. Multithreaded lookup throughput on the loaded (mapped) model -----
   const li::DeployedIndex loaded = li::DeployedIndex::load(with_keys, mmap_fast);
@@ -436,9 +452,12 @@ void run_deployment(const char* dataset, const std::vector<li::Key>& keys,
     line += buf;
   }
   const double last = static_cast<double>(queries.size()) /
-                      (best_ms(static_cast<int>(opt.repeats), [&] {
-                         loaded.lookup_batch(queries.data(), queries.size(), out.data(), sweep.back(), opt.cpus);
-                       }) * 1e3);
+                      (best_ms(static_cast<int>(opt.repeats),
+                               [&] {
+                                 loaded.lookup_batch(queries.data(), queries.size(), out.data(),
+                                                     sweep.back(), opt.cpus);
+                               }) *
+                       1e3);
   std::printf("%s(%.1fx on %zu threads; loaded model correct: %s)\n", line.c_str(),
               last / one_thread, sweep.back(), correct ? "yes" : "NO");
 
@@ -454,7 +473,8 @@ void run_dataset(const char* name, const std::vector<li::Key>& keys, const Optio
   if (!opt.dataset.empty() && opt.dataset != name) return;
 
   // Hit-only queries with the same seed as the Java harness (seed + 1).
-  const std::vector<li::Key> queries = li::data::sample_queries(keys, opt.num_queries, opt.seed + 1);
+  const std::vector<li::Key> queries =
+      li::data::sample_queries(keys, opt.num_queries, opt.seed + 1);
 
   // Ground truth from the simplest correct index: binary search.
   li::SortedArrayIndex oracle;
@@ -468,10 +488,10 @@ void run_dataset(const char* name, const std::vector<li::Key>& keys, const Optio
   std::printf("------------------------------------------------------------\n");
   std::printf(" Dataset: %-12s   actual key count: %zu\n", name, keys.size());
   std::printf("------------------------------------------------------------\n");
-  std::printf(" %-48s | %12s | %14s | %12s\n", "Index", "Build (ms)", "Lookup (ns)",
-              "Memory (KB)");
-  std::printf("------------------------------------------------------------"
-              "--------------------------------------------\n");
+  std::printf(" %-48s | %12s | %14s | %12s\n", "Index", "Build (ms)", "Lookup (ns)", "Memory (KB)");
+  std::printf(
+      "------------------------------------------------------------"
+      "--------------------------------------------\n");
 
   // One statically-typed run per index: each call is a separate template
   // instantiation with its own fully inlined hot loop.
@@ -491,7 +511,8 @@ void run_dataset(const char* name, const std::vector<li::Key>& keys, const Optio
   bench_one(nrmi, run);
   // Same linear RMI, but every lookup goes through a virtual call on IIndex.
   // The gap to the RMI row above is the cost of dynamic dispatch.
-  const std::unique_ptr<li::IIndex> rmi_virtual = li::make_index<li::RecursiveModelIndex>(opt.rmi_stage2);
+  const std::unique_ptr<li::IIndex> rmi_virtual =
+      li::make_index<li::RecursiveModelIndex>(opt.rmi_stage2);
   bench_one(*rmi_virtual, rmi_virtual->name() + " [virtual]", run);
 
   section("Phase 2: memory layout + SIMD + quantisation");
@@ -518,8 +539,8 @@ void run_dataset(const char* name, const std::vector<li::Key>& keys, const Optio
   section("Phase 3: 2 MB transparent huge pages + node-layout experiment");
   sys::PageVector<li::Key, 64> huge_keys{sys::PageAllocator<li::Key, 64>(sys::PageSize::kHuge)};
   huge_keys.assign(keys.begin(), keys.end());
-  const Run huge_run{opt, li::KeyView(huge_keys.data(), huge_keys.size()), queries, reference,
-                     perf, &disturbance};
+  const Run huge_run{
+      opt, li::KeyView(huge_keys.data(), huge_keys.size()), queries, reference, perf, &disturbance};
   const std::string tag = " [2M-page keys]";
 
   li::BranchlessSearchIndex branchless_huge;
@@ -536,9 +557,9 @@ void run_dataset(const char* name, const std::vector<li::Key>& keys, const Optio
   // nodes placed differently in memory.
   li::StdMapIndex map_tree_order(li::MapLayout::kTreeOrderCopy);  // malloc, tree order
   bench_one(map_tree_order, run);
-  li::ArenaMapIndex map_arena;                                     // bump arena, key order
+  li::ArenaMapIndex map_arena;  // bump arena, key order
   bench_one(map_arena, run);
-  li::ArenaMapIndex map_arena_tree(li::MapLayout::kTreeOrderCopy); // bump arena, tree order
+  li::ArenaMapIndex map_arena_tree(li::MapLayout::kTreeOrderCopy);  // bump arena, tree order
   bench_one(map_arena_tree, run);
 
   // ---- Diagnostics ----------------------------------------------------------
@@ -564,10 +585,11 @@ void run_dataset(const char* name, const std::vector<li::Key>& keys, const Optio
     run_deployment(name, keys, queries, reference, opt);
   }
   if (!perf) {
-    std::printf("   kernel usage during all timed passes: %ld minor / %ld major page faults, "
-                "%ld involuntary / %ld voluntary context switches\n",
-                disturbance.minor_faults, disturbance.major_faults,
-                disturbance.involuntary_switches, disturbance.voluntary_switches);
+    std::printf(
+        "   kernel usage during all timed passes: %ld minor / %ld major page faults, "
+        "%ld involuntary / %ld voluntary context switches\n",
+        disturbance.minor_faults, disturbance.major_faults, disturbance.involuntary_switches,
+        disturbance.voluntary_switches);
   }
   std::printf("\n");
 }
@@ -651,7 +673,8 @@ const char* compiler_string() {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+// The whole program, called from main() inside a try block.
+int run(int argc, char** argv) {
   Options opt = parse_args(argc, argv);
   // Remember every CPU we may use BEFORE pinning the main thread: worker
   // threads of the Phase-4 sweep are spread over these.
@@ -713,10 +736,27 @@ int main(int argc, char** argv) {
 
   // ---- Step 3: the three datasets (same parameters and seeds as Java) ------
   const auto want = [&](const char* name) { return opt.dataset.empty() || opt.dataset == name; };
-  if (want("sequential")) run_dataset("sequential", li::data::sequential(opt.num_keys, 1'000'000), opt, perf.get());
+  if (want("sequential"))
+    run_dataset("sequential", li::data::sequential(opt.num_keys, 1'000'000), opt, perf.get());
   if (want("uniform")) {
-    run_dataset("uniform", li::data::uniform(opt.num_keys, 0, 1'000'000'000'000LL, opt.seed), opt, perf.get());
+    run_dataset("uniform", li::data::uniform(opt.num_keys, 0, 1'000'000'000'000LL, opt.seed), opt,
+                perf.get());
   }
-  if (want("lognormal")) run_dataset("lognormal", li::data::lognormal(opt.num_keys, 14.0, 2.0, opt.seed), opt, perf.get());
+  if (want("lognormal"))
+    run_dataset("lognormal", li::data::lognormal(opt.num_keys, 14.0, 2.0, opt.seed), opt,
+                perf.get());
   return 0;
+}
+
+int main(int argc, char** argv) {
+  // Report any exception instead of letting it escape main() (which would
+  // call std::terminate with no message).
+  try {
+    return run(argc, argv);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "li_bench: error: %s\n", e.what());
+  } catch (...) {
+    std::fprintf(stderr, "li_bench: unknown error\n");
+  }
+  return 1;
 }

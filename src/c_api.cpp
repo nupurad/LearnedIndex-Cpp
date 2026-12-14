@@ -43,12 +43,18 @@ li_status guard(Fn&& fn) noexcept {
     return fn();
   } catch (const li::ModelFileError& e) {
     switch (e.code()) {
-      case li::ModelErrorCode::kIo: return fail(LI_ERR_IO, e.what());
-      case li::ModelErrorCode::kFormat: return fail(LI_ERR_FORMAT, e.what());
-      case li::ModelErrorCode::kVersion: return fail(LI_ERR_VERSION, e.what());
-      case li::ModelErrorCode::kChecksum: return fail(LI_ERR_CHECKSUM, e.what());
-      case li::ModelErrorCode::kKeysMismatch: return fail(LI_ERR_KEYS_MISMATCH, e.what());
-      case li::ModelErrorCode::kUnsupported: return fail(LI_ERR_UNSUPPORTED, e.what());
+      case li::ModelErrorCode::kIo:
+        return fail(LI_ERR_IO, e.what());
+      case li::ModelErrorCode::kFormat:
+        return fail(LI_ERR_FORMAT, e.what());
+      case li::ModelErrorCode::kVersion:
+        return fail(LI_ERR_VERSION, e.what());
+      case li::ModelErrorCode::kChecksum:
+        return fail(LI_ERR_CHECKSUM, e.what());
+      case li::ModelErrorCode::kKeysMismatch:
+        return fail(LI_ERR_KEYS_MISMATCH, e.what());
+      case li::ModelErrorCode::kUnsupported:
+        return fail(LI_ERR_UNSUPPORTED, e.what());
     }
     return fail(LI_ERR_INTERNAL, e.what());
   } catch (const std::invalid_argument& e) {
@@ -80,16 +86,26 @@ uint32_t li_version(void) {
 
 const char* li_status_string(li_status status) {
   switch (status) {
-    case LI_OK: return "LI_OK";
-    case LI_ERR_INVALID_ARGUMENT: return "LI_ERR_INVALID_ARGUMENT";
-    case LI_ERR_IO: return "LI_ERR_IO";
-    case LI_ERR_FORMAT: return "LI_ERR_FORMAT";
-    case LI_ERR_VERSION: return "LI_ERR_VERSION";
-    case LI_ERR_CHECKSUM: return "LI_ERR_CHECKSUM";
-    case LI_ERR_KEYS_MISMATCH: return "LI_ERR_KEYS_MISMATCH";
-    case LI_ERR_UNSUPPORTED: return "LI_ERR_UNSUPPORTED";
-    case LI_ERR_OUT_OF_MEMORY: return "LI_ERR_OUT_OF_MEMORY";
-    case LI_ERR_INTERNAL: return "LI_ERR_INTERNAL";
+    case LI_OK:
+      return "LI_OK";
+    case LI_ERR_INVALID_ARGUMENT:
+      return "LI_ERR_INVALID_ARGUMENT";
+    case LI_ERR_IO:
+      return "LI_ERR_IO";
+    case LI_ERR_FORMAT:
+      return "LI_ERR_FORMAT";
+    case LI_ERR_VERSION:
+      return "LI_ERR_VERSION";
+    case LI_ERR_CHECKSUM:
+      return "LI_ERR_CHECKSUM";
+    case LI_ERR_KEYS_MISMATCH:
+      return "LI_ERR_KEYS_MISMATCH";
+    case LI_ERR_UNSUPPORTED:
+      return "LI_ERR_UNSUPPORTED";
+    case LI_ERR_OUT_OF_MEMORY:
+      return "LI_ERR_OUT_OF_MEMORY";
+    case LI_ERR_INTERNAL:
+      return "LI_ERR_INTERNAL";
   }
   return "LI_ERR_UNKNOWN_STATUS";
 }
@@ -113,9 +129,11 @@ li_status li_index_build(const int64_t* keys, uint64_t count, const li_build_con
     // Step 1: argument checks (before any allocation).
     if (out_index == nullptr) return fail(LI_ERR_INVALID_ARGUMENT, "out_index is NULL");
     *out_index = nullptr;
-    if (keys == nullptr || count == 0) return fail(LI_ERR_INVALID_ARGUMENT, "keys is NULL or empty");
+    if (keys == nullptr || count == 0)
+      return fail(LI_ERR_INVALID_ARGUMENT, "keys is NULL or empty");
     if (!struct_ok(config, sizeof(li_build_config))) {
-      return fail(LI_ERR_INVALID_ARGUMENT, "config is NULL or not initialised (li_build_config_init)");
+      return fail(LI_ERR_INVALID_ARGUMENT,
+                  "config is NULL or not initialised (li_build_config_init)");
     }
     if (config->router > static_cast<uint32_t>(LI_ROUTER_NEURAL_W8A16)) {
       return fail(LI_ERR_INVALID_ARGUMENT, "unknown router " + std::to_string(config->router));
@@ -138,7 +156,8 @@ li_status li_index_build(const int64_t* keys, uint64_t count, const li_build_con
 
 li_status li_index_save(const li_index* index, const char* path, int include_keys) {
   return guard([&] {
-    if (index == nullptr || path == nullptr) return fail(LI_ERR_INVALID_ARGUMENT, "index or path is NULL");
+    if (index == nullptr || path == nullptr)
+      return fail(LI_ERR_INVALID_ARGUMENT, "index or path is NULL");
     li::SaveOptions opt;
     opt.include_keys = include_keys != 0;
     index->index.save(path, opt);

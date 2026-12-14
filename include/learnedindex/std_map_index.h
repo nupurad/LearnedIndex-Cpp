@@ -65,9 +65,13 @@ class CountingAllocator {
 
   // Two allocators are interchangeable when they share a counter.
   template <class U>
-  bool operator==(const CountingAllocator<U>& o) const noexcept { return counter_ == o.counter(); }
+  bool operator==(const CountingAllocator<U>& o) const noexcept {
+    return counter_ == o.counter();
+  }
   template <class U>
-  bool operator!=(const CountingAllocator<U>& o) const noexcept { return !(*this == o); }
+  bool operator!=(const CountingAllocator<U>& o) const noexcept {
+    return !(*this == o);
+  }
 
  private:
   std::shared_ptr<std::size_t> counter_;
@@ -112,7 +116,10 @@ class StdMapIndex {
   }
 
   // Bytes requested from the allocator (all tree nodes) plus the map object.
-  std::size_t memory_bytes() const noexcept { return *bytes_ + sizeof(map_); }
+  // (sizeof(map_) is intended: the size of the map object itself.)
+  std::size_t memory_bytes() const noexcept {
+    return *bytes_ + sizeof(map_);  // NOLINT(bugprone-sizeof-container)
+  }
 
  private:
   using Alloc = CountingAllocator<std::pair<const Key, Position>>;

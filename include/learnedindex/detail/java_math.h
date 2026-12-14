@@ -28,10 +28,10 @@ inline constexpr double kTwoPow63 = 9223372036854775808.0;
 // Java's (long) cast of a double: truncate toward zero, saturate at the int64
 // limits, and map NaN to 0. Every case is well defined in C++.
 inline std::int64_t java_double_to_long(double x) noexcept {
-  if (std::isnan(x)) return 0;                                         // Java: NaN -> 0
-  if (x >= kTwoPow63) return std::numeric_limits<std::int64_t>::max();  // saturate high
-  if (x <= -kTwoPow63) return std::numeric_limits<std::int64_t>::min(); // saturate low
-  return static_cast<std::int64_t>(x);                                 // in range: truncate
+  if (std::isnan(x)) return 0;                                           // Java: NaN -> 0
+  if (x >= kTwoPow63) return std::numeric_limits<std::int64_t>::max();   // saturate high
+  if (x <= -kTwoPow63) return std::numeric_limits<std::int64_t>::min();  // saturate low
+  return static_cast<std::int64_t>(x);                                   // in range: truncate
 }
 
 // Java's Math.round(double): floor(x + 0.5) computed without the rounding
@@ -75,8 +75,8 @@ inline std::int64_t wrapping_add(std::int64_t a, std::int64_t b) noexcept {
 // Java's Math.floorMod(long x, long y) for y > 0: a remainder that is always
 // in [0, y), unlike C++'s `%` which keeps the sign of x.
 inline std::int64_t floor_mod(std::int64_t x, std::int64_t y) noexcept {
-  const std::int64_t r = x % y;      // sign follows x (C++ truncating division)
-  return (r < 0) ? r + y : r;        // shift negative remainders into [0, y)
+  const std::int64_t r = x % y;  // sign follows x (C++ truncating division)
+  return (r < 0) ? r + y : r;    // shift negative remainders into [0, y)
 }
 
 }  // namespace learnedindex::detail

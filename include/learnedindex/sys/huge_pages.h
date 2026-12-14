@@ -82,15 +82,21 @@ class PageAllocator {
     if (n > std::numeric_limits<std::size_t>::max() / sizeof(T)) throw std::bad_array_new_length();
     return static_cast<T*>(sys::allocate(n * sizeof(T), Align, pages_));
   }
-  void deallocate(T* p, std::size_t n) noexcept { sys::deallocate(p, n * sizeof(T), Align, pages_); }
+  void deallocate(T* p, std::size_t n) noexcept {
+    sys::deallocate(p, n * sizeof(T), Align, pages_);
+  }
 
   PageSize pages() const noexcept { return pages_; }
 
   // Memory from one PageSize can only be freed by an allocator of the same.
   template <class U>
-  bool operator==(const PageAllocator<U, Align>& o) const noexcept { return pages_ == o.pages(); }
+  bool operator==(const PageAllocator<U, Align>& o) const noexcept {
+    return pages_ == o.pages();
+  }
   template <class U>
-  bool operator!=(const PageAllocator<U, Align>& o) const noexcept { return pages_ != o.pages(); }
+  bool operator!=(const PageAllocator<U, Align>& o) const noexcept {
+    return pages_ != o.pages();
+  }
 
   // Copies of a container keep its page policy.
   using propagate_on_container_copy_assignment = std::true_type;

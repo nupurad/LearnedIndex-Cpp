@@ -22,15 +22,24 @@ namespace learnedindex::sys {
 
 const char* to_string(PerfEvent event) noexcept {
   switch (event) {
-    case PerfEvent::kCycles: return "cycles";
-    case PerfEvent::kInstructions: return "instr";
-    case PerfEvent::kBranchMisses: return "br-miss";
-    case PerfEvent::kL1DReadMisses: return "L1D-miss";
-    case PerfEvent::kLLCReadMisses: return "LLC-miss";
-    case PerfEvent::kDTLBReadMisses: return "dTLB-miss";
-    case PerfEvent::kTaskClock: return "task-clock-ns";
-    case PerfEvent::kPageFaults: return "page-faults";
-    case PerfEvent::kContextSwitches: return "ctx-switches";
+    case PerfEvent::kCycles:
+      return "cycles";
+    case PerfEvent::kInstructions:
+      return "instr";
+    case PerfEvent::kBranchMisses:
+      return "br-miss";
+    case PerfEvent::kL1DReadMisses:
+      return "L1D-miss";
+    case PerfEvent::kLLCReadMisses:
+      return "LLC-miss";
+    case PerfEvent::kDTLBReadMisses:
+      return "dTLB-miss";
+    case PerfEvent::kTaskClock:
+      return "task-clock-ns";
+    case PerfEvent::kPageFaults:
+      return "page-faults";
+    case PerfEvent::kContextSwitches:
+      return "ctx-switches";
   }
   return "?";
 }
@@ -60,15 +69,42 @@ bool encode(PerfEvent e, __u32& type, __u64& config) {
            (__u64{PERF_COUNT_HW_CACHE_RESULT_MISS} << 16);
   };
   switch (e) {
-    case PerfEvent::kCycles: type = PERF_TYPE_HARDWARE; config = PERF_COUNT_HW_CPU_CYCLES; return true;
-    case PerfEvent::kInstructions: type = PERF_TYPE_HARDWARE; config = PERF_COUNT_HW_INSTRUCTIONS; return true;
-    case PerfEvent::kBranchMisses: type = PERF_TYPE_HARDWARE; config = PERF_COUNT_HW_BRANCH_MISSES; return true;
-    case PerfEvent::kL1DReadMisses: type = PERF_TYPE_HW_CACHE; config = cache(PERF_COUNT_HW_CACHE_L1D); return true;
-    case PerfEvent::kLLCReadMisses: type = PERF_TYPE_HW_CACHE; config = cache(PERF_COUNT_HW_CACHE_LL); return true;
-    case PerfEvent::kDTLBReadMisses: type = PERF_TYPE_HW_CACHE; config = cache(PERF_COUNT_HW_CACHE_DTLB); return true;
-    case PerfEvent::kTaskClock: type = PERF_TYPE_SOFTWARE; config = PERF_COUNT_SW_TASK_CLOCK; return true;
-    case PerfEvent::kPageFaults: type = PERF_TYPE_SOFTWARE; config = PERF_COUNT_SW_PAGE_FAULTS; return true;
-    case PerfEvent::kContextSwitches: type = PERF_TYPE_SOFTWARE; config = PERF_COUNT_SW_CONTEXT_SWITCHES; return true;
+    case PerfEvent::kCycles:
+      type = PERF_TYPE_HARDWARE;
+      config = PERF_COUNT_HW_CPU_CYCLES;
+      return true;
+    case PerfEvent::kInstructions:
+      type = PERF_TYPE_HARDWARE;
+      config = PERF_COUNT_HW_INSTRUCTIONS;
+      return true;
+    case PerfEvent::kBranchMisses:
+      type = PERF_TYPE_HARDWARE;
+      config = PERF_COUNT_HW_BRANCH_MISSES;
+      return true;
+    case PerfEvent::kL1DReadMisses:
+      type = PERF_TYPE_HW_CACHE;
+      config = cache(PERF_COUNT_HW_CACHE_L1D);
+      return true;
+    case PerfEvent::kLLCReadMisses:
+      type = PERF_TYPE_HW_CACHE;
+      config = cache(PERF_COUNT_HW_CACHE_LL);
+      return true;
+    case PerfEvent::kDTLBReadMisses:
+      type = PERF_TYPE_HW_CACHE;
+      config = cache(PERF_COUNT_HW_CACHE_DTLB);
+      return true;
+    case PerfEvent::kTaskClock:
+      type = PERF_TYPE_SOFTWARE;
+      config = PERF_COUNT_SW_TASK_CLOCK;
+      return true;
+    case PerfEvent::kPageFaults:
+      type = PERF_TYPE_SOFTWARE;
+      config = PERF_COUNT_SW_PAGE_FAULTS;
+      return true;
+    case PerfEvent::kContextSwitches:
+      type = PERF_TYPE_SOFTWARE;
+      config = PERF_COUNT_SW_CONTEXT_SWITCHES;
+      return true;
   }
   return false;
 }
@@ -80,7 +116,7 @@ int perf_event_open(perf_event_attr* attr, int group_fd) {
 
 }  // namespace
 
-PerfCounterGroup::PerfCounterGroup(std::vector<PerfEvent> events) {
+PerfCounterGroup::PerfCounterGroup(const std::vector<PerfEvent>& events) {
   for (const PerfEvent e : events) {
     perf_event_attr attr{};
     attr.size = sizeof(attr);
@@ -164,7 +200,7 @@ void PerfCounterGroup::close_all() noexcept {
 
 #else  // !__linux__
 
-PerfCounterGroup::PerfCounterGroup(std::vector<PerfEvent> /*events*/)
+PerfCounterGroup::PerfCounterGroup(const std::vector<PerfEvent>& /*events*/)
     : error_("perf_event_open is only available on Linux") {}
 void PerfCounterGroup::start() noexcept {}
 void PerfCounterGroup::stop() noexcept {}

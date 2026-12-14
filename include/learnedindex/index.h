@@ -37,11 +37,10 @@ struct is_index : std::false_type {};
 
 // True only if every expression below compiles and has the right type.
 template <class T>
-struct is_index<
-    T, std::void_t<decltype(std::declval<T&>().build(std::declval<KeyView>())),
-                   decltype(std::declval<const T&>().lookup(Key{})),
-                   decltype(std::declval<const T&>().name()),
-                   decltype(std::declval<const T&>().memory_bytes())>>
+struct is_index<T, std::void_t<decltype(std::declval<T&>().build(std::declval<KeyView>())),
+                               decltype(std::declval<const T&>().lookup(Key{})),
+                               decltype(std::declval<const T&>().name()),
+                               decltype(std::declval<const T&>().memory_bytes())>>
     : std::bool_constant<
           std::is_same_v<decltype(std::declval<const T&>().lookup(Key{})), Position> &&
           noexcept(std::declval<const T&>().lookup(Key{}))> {};

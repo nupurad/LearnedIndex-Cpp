@@ -47,7 +47,7 @@ li::DeployedIndex::BuildConfig config_for(li::RouterKind kind, std::size_t stage
   li::DeployedIndex::BuildConfig cfg;
   cfg.router = kind;
   cfg.num_stage2 = stage2;
-  cfg.neural.epochs = 5;           // quick: accuracy is irrelevant here
+  cfg.neural.epochs = 5;  // quick: accuracy is irrelevant here
   cfg.neural.train_samples = 4096;
   return cfg;
 }
@@ -90,7 +90,8 @@ TEST_P(ModelFileRoundTrip, LoadedIndexAnswersIdenticallyAndZeroCopy) {
 
 INSTANTIATE_TEST_SUITE_P(AllRouters, ModelFileRoundTrip,
                          ::testing::Values(li::RouterKind::kLinear, li::RouterKind::kNeuralF64,
-                                           li::RouterKind::kNeuralF32, li::RouterKind::kNeuralW8A16),
+                                           li::RouterKind::kNeuralF32,
+                                           li::RouterKind::kNeuralW8A16),
                          [](const auto& param_info) {
                            std::string name = li::to_string(param_info.param);
                            for (char& c : name) {
@@ -143,7 +144,8 @@ TEST(ModelFile, ModelOnlyFileNeedsTheRightKeys) {
   other.back() += 1;
   li::LoadOptions wrong;
   wrong.keys = other;
-  expect_model_error(li::ModelErrorCode::kKeysMismatch, [&] { li::DeployedIndex::load(path, wrong); });
+  expect_model_error(li::ModelErrorCode::kKeysMismatch,
+                     [&] { li::DeployedIndex::load(path, wrong); });
   // The right keys.
   li::LoadOptions right;
   right.keys = keys;
@@ -207,8 +209,9 @@ TEST(ModelFileFuzz, EveryFlippedByteIsDetectedOrHarmless) {
   for (std::size_t i = 0; i < table_end; ++i) covered[i] = true;
   for (std::uint32_t s = 0; s < sections; ++s) {
     std::uint64_t off, bytes;
-    std::memcpy(&off, good.data() + mf::kHeaderBytes + s * 32 + 8, 8);
-    std::memcpy(&bytes, good.data() + mf::kHeaderBytes + s * 32 + 16, 8);
+    const std::size_t entry = mf::kHeaderBytes + std::size_t{s} * mf::kSectionEntryBytes;
+    std::memcpy(&off, good.data() + entry + 8, 8);
+    std::memcpy(&bytes, good.data() + entry + 16, 8);
     for (std::uint64_t i = off; i < off + bytes; ++i) covered[i] = true;
   }
 
@@ -239,6 +242,7 @@ TEST(ModelFileFuzz, UncheckedLoadsOfCorruptFilesNeverCrash) {
   const auto good = small_model_bytes(path);
   li::LoadOptions opt;
   opt.verify_checksums = false;
+  std::size_t rejected = 0;
   for (std::size_t i = 0; i < good.size(); i += 3) {
     auto bad = good;
     bad[i] ^= 0x5A;
@@ -252,9 +256,11 @@ TEST(ModelFileFuzz, UncheckedLoadsOfCorruptFilesNeverCrash) {
         ASSERT_LT(p, static_cast<li::Position>(idx.size()));
       }
     } catch (const li::ModelFileError&) {
-      // rejected: fine
+      ++rejected;  // rejected by structural validation: also fine
     }
   }
+  // Structural checks alone (no CRCs) still reject a share of corruptions.
+  EXPECT_GT(rejected, 0u);
   std::remove(path.c_str());
 }
 

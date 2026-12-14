@@ -109,7 +109,7 @@ inline std::size_t BPlusTree::upper_bound(const Key* keys, std::size_t n, Key ke
     if (keys[mid] <= key) {
       lo = mid + 1;  // separator <= key: the answer is to the right
     } else {
-      hi = mid;      // separator > key: mid might be the answer
+      hi = mid;  // separator > key: mid might be the answer
     }
   }
   return lo;

@@ -49,8 +49,8 @@ template <>
 struct Factory<li::NeuralRMI> {
   static li::NeuralRMI make() {
     li::NeuralStage1::Config cfg;
-    cfg.epochs = 10;            // fast to train; accuracy does not matter for
-    cfg.train_samples = 4096;   // correctness, because the error bounds cover it
+    cfg.epochs = 10;           // fast to train; accuracy does not matter for
+    cfg.train_samples = 4096;  // correctness, because the error bounds cover it
     return li::NeuralRMI(256, cfg);
   }
 };
@@ -93,14 +93,13 @@ class IndexTest : public ::testing::Test {
   }
 };
 
-using IndexTypes =
-    ::testing::Types<li::SortedArrayIndex, li::BPlusTree, li::StdMapIndex, li::RecursiveModelIndex,
-                     li::NeuralRMI,
-                     // Phase 2
-                     li::BranchlessSearchIndex, li::SPlusTree, li::FastLinearRMI,
-                     li::FastNeuralRMI, li::FastNeuralRMIF32, li::FastNeuralRMIW8A16,
-                     // Phase 3
-                     li::ArenaMapIndex>;
+using IndexTypes = ::testing::Types<li::SortedArrayIndex, li::BPlusTree, li::StdMapIndex,
+                                    li::RecursiveModelIndex, li::NeuralRMI,
+                                    // Phase 2
+                                    li::BranchlessSearchIndex, li::SPlusTree, li::FastLinearRMI,
+                                    li::FastNeuralRMI, li::FastNeuralRMIF32, li::FastNeuralRMIW8A16,
+                                    // Phase 3
+                                    li::ArenaMapIndex>;
 
 // Readable names in test output ("IndexTest/RMI.UniformKeys" instead of
 // "IndexTest/3.UniformKeys"). Passing a name generator also avoids an empty
@@ -142,8 +141,9 @@ TYPED_TEST(IndexTest, TinyInputs) {
 
 TYPED_TEST(IndexTest, ExtremeKeyValues) {
   // The full int64 range at once: stresses overflow in every model.
-  const std::vector<li::Key> keys = {std::numeric_limits<li::Key>::min(), -1'000'000, -1, 0, 1,
-                                     1'000'000'000'000LL, std::numeric_limits<li::Key>::max()};
+  const std::vector<li::Key> keys = {
+      std::numeric_limits<li::Key>::min(), -1'000'000, -1, 0, 1, 1'000'000'000'000LL,
+      std::numeric_limits<li::Key>::max()};
   this->check_dataset(keys);
 }
 

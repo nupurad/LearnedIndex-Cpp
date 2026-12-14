@@ -82,7 +82,8 @@ void SPlusTree::lookup_batch(const Key* queries, std::size_t count, Position* ou
       const Key* cur = level_ptr(level);
       const Key* next = level_ptr(level + 1);
       for (std::size_t i = 0; i < g; ++i) {
-        node[i] = node[i] * kFanout + simd::count_less_16(cur + node[i] * kNodeKeys, queries[base + i]);
+        node[i] =
+            node[i] * kFanout + simd::count_less_16(cur + node[i] * kNodeKeys, queries[base + i]);
         const Key* target = next + node[i] * kNodeKeys;
         detail::prefetch_read(target);      // first 64-byte half of the node
         detail::prefetch_read(target + 8);  // second half
@@ -91,7 +92,8 @@ void SPlusTree::lookup_batch(const Key* queries, std::size_t count, Position* ou
     // Leaf step, identical to lookup().
     for (std::size_t i = 0; i < g; ++i) {
       const Key q = queries[base + i];
-      const std::size_t rank = node[i] * kNodeKeys + simd::count_less_16(leaves + node[i] * kNodeKeys, q);
+      const std::size_t rank =
+          node[i] * kNodeKeys + simd::count_less_16(leaves + node[i] * kNodeKeys, q);
       out[base + i] = (rank < n_ && leaves[rank] == q) ? static_cast<Position>(rank) : kNotFound;
     }
   }

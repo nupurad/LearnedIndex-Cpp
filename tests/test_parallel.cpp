@@ -16,6 +16,13 @@
 namespace li = learnedindex;
 
 namespace {
+// Raw bits of a double, for bit-exact comparison.
+std::uint64_t bits(double d) {
+  std::uint64_t u;
+  std::memcpy(&u, &d, sizeof u);
+  return u;
+}
+
 // Field-by-field equality of two stage-2 tables (padding excluded).
 template <class Rmi>
 void expect_same_model(const Rmi& a, const Rmi& b) {
@@ -23,8 +30,8 @@ void expect_same_model(const Rmi& a, const Rmi& b) {
   for (std::size_t m = 0; m < a.num_stage2_models(); ++m) {
     const auto& x = a.stage2_data()[m];
     const auto& y = b.stage2_data()[m];
-    ASSERT_EQ(std::memcmp(&x.slope, &y.slope, sizeof x.slope), 0) << m;
-    ASSERT_EQ(std::memcmp(&x.intercept, &y.intercept, sizeof x.intercept), 0) << m;
+    ASSERT_EQ(bits(x.slope), bits(y.slope)) << m;
+    ASSERT_EQ(bits(x.intercept), bits(y.intercept)) << m;
     ASSERT_EQ(x.min_error, y.min_error) << m;
     ASSERT_EQ(x.max_error, y.max_error) << m;
   }
@@ -99,6 +106,7 @@ TEST(ParallelLookup, ConcurrentReadersOfOneDeployedIndex) {
   const auto index = li::DeployedIndex::build(keys, cfg);
   // Eight threads hammer the same immutable index with no synchronisation.
   std::vector<std::thread> readers;
+  readers.reserve(8);
   std::atomic<std::size_t> wrong{0};
   for (int r = 0; r < 8; ++r) {
     readers.emplace_back([&, r] {

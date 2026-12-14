@@ -71,9 +71,13 @@ class AlignedAllocator {
 
   // Stateless: any two instances can free each other's memory.
   template <class U>
-  bool operator==(const AlignedAllocator<U, Align>& /*o*/) const noexcept { return true; }
+  bool operator==(const AlignedAllocator<U, Align>& /*o*/) const noexcept {
+    return true;
+  }
   template <class U>
-  bool operator!=(const AlignedAllocator<U, Align>& /*o*/) const noexcept { return false; }
+  bool operator!=(const AlignedAllocator<U, Align>& /*o*/) const noexcept {
+    return false;
+  }
 };
 
 }  // namespace detail

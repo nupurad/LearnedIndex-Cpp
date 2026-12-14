@@ -60,8 +60,9 @@ namespace detail {
 template <class T, class = void>
 struct has_lookup_batch : std::false_type {};
 template <class T>
-struct has_lookup_batch<T, std::void_t<decltype(std::declval<const T&>().lookup_batch(
-                               std::declval<const Key*>(), std::size_t{}, std::declval<Position*>()))>>
+struct has_lookup_batch<T,
+                        std::void_t<decltype(std::declval<const T&>().lookup_batch(
+                            std::declval<const Key*>(), std::size_t{}, std::declval<Position*>()))>>
     : std::true_type {};
 }  // namespace detail
 

@@ -36,7 +36,7 @@ std::vector<Key> sample_queries(KeyView keys, std::size_t num_queries, std::int6
 
 // Like sample_queries, but about `miss_rate` of the queries are keys that are
 // (very likely) absent: an existing key plus a small odd offset.
-std::vector<Key> sample_queries_with_misses(KeyView keys, std::size_t num_queries,
-                                            double miss_rate, std::int64_t seed);
+std::vector<Key> sample_queries_with_misses(KeyView keys, std::size_t num_queries, double miss_rate,
+                                            std::int64_t seed);
 
 }  // namespace learnedindex::data

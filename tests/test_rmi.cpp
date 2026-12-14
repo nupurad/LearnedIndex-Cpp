@@ -70,7 +70,8 @@ TEST(NeuralRMI, ErrorStatsMatchJava) {
   nrmi.build(d.seq);
   EXPECT_EQ(nrmi.error_stats().to_string(), "ErrorStats{buckets=1000, avgWindow=3.0, maxWindow=3}");
   nrmi.build(d.uni);
-  EXPECT_EQ(nrmi.error_stats().to_string(), "ErrorStats{buckets=998, avgWindow=13.5, maxWindow=24}");
+  EXPECT_EQ(nrmi.error_stats().to_string(),
+            "ErrorStats{buckets=998, avgWindow=13.5, maxWindow=24}");
   nrmi.build(d.logn);
   EXPECT_EQ(nrmi.error_stats().to_string(),
             "ErrorStats{buckets=387, avgWindow=34.0, maxWindow=5949}");

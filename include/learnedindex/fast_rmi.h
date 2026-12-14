@@ -139,8 +139,8 @@ class FastRMI {
   // Stage-2 model index for `key`.
   std::size_t route(Key key) const noexcept {
     double pred = stage1_.predict(key);
-    if (!(pred >= 0.0)) pred = 0.0;           // negative or NaN -> 0
-    if (pred > last_pos_) pred = last_pos_;   // keeps the product below num_stage2
+    if (!(pred >= 0.0)) pred = 0.0;          // negative or NaN -> 0
+    if (pred > last_pos_) pred = last_pos_;  // keeps the product below num_stage2
     const auto m = static_cast<std::size_t>(pred * route_scale_);
     return m < num_stage2_ ? m : num_stage2_ - 1;
   }
@@ -154,7 +154,10 @@ class FastRMI {
     double p = m.slope * static_cast<double>(key) + m.intercept;
     if (!(p >= 0.0)) p = 0.0;
     if (p > last_pos_) p = last_pos_;
-    return static_cast<std::int64_t>(p + 0.5);  // p >= 0: truncation rounds half up
+    // Round half up (p >= 0). What matters is that build and lookup use this
+    // exact function, not perfect rounding at the last ulp: the error bounds
+    // are measured with it. std::lround would be a libm call on x86.
+    return static_cast<std::int64_t>(p + 0.5);  // NOLINT(bugprone-incorrect-roundings)
   }
 
  private:
@@ -177,11 +180,13 @@ class FastRMI {
     const std::int64_t count = w.hi - w.lo + 1;
     // Lower-bound offset inside the window: SIMD count for tiny windows,
     // branchless binary search otherwise.
-    const std::size_t off = (count <= kScanThreshold)
-                                ? simd::count_less(base, static_cast<std::size_t>(count), key)
-                                : detail::branchless_lower_bound(base, static_cast<std::size_t>(count), key);
+    const std::size_t off =
+        (count <= kScanThreshold)
+            ? simd::count_less(base, static_cast<std::size_t>(count), key)
+            : detail::branchless_lower_bound(base, static_cast<std::size_t>(count), key);
     const std::int64_t r = w.lo + static_cast<std::int64_t>(off);
-    return (r <= w.hi && keys_[static_cast<std::size_t>(r)] == key) ? static_cast<Position>(r) : kNotFound;
+    return (r <= w.hi && keys_[static_cast<std::size_t>(r)] == key) ? static_cast<Position>(r)
+                                                                    : kNotFound;
   }
 
   // Sets the derived routing constants from keys_.size() and num_stage2_.

@@ -21,10 +21,14 @@ namespace mf = model_format;
 
 const char* to_string(RouterKind kind) noexcept {
   switch (kind) {
-    case RouterKind::kLinear: return "linear";
-    case RouterKind::kNeuralF64: return "neural-f64";
-    case RouterKind::kNeuralF32: return "neural-f32";
-    case RouterKind::kNeuralW8A16: return "neural-w8a16";
+    case RouterKind::kLinear:
+      return "linear";
+    case RouterKind::kNeuralF64:
+      return "neural-f64";
+    case RouterKind::kNeuralF32:
+      return "neural-f32";
+    case RouterKind::kNeuralW8A16:
+      return "neural-w8a16";
   }
   return "unknown";
 }
@@ -195,7 +199,8 @@ struct ParsedFile {
 void parse_layout(const unsigned char* base, std::size_t size, bool verify, ParsedFile& out) {
   // ---- header ---------------------------------------------------------------
   if (size < mf::kHeaderBytes) format_error("too small for a header");
-  if (std::memcmp(base, mf::kMagic, sizeof mf::kMagic) != 0) format_error("bad magic (not a .lim model)");
+  if (std::memcmp(base, mf::kMagic, sizeof mf::kMagic) != 0)
+    format_error("bad magic (not a .lim model)");
   detail::ByteReader h(base, mf::kHeaderBytes, "header");
   (void)h.get<std::uint64_t>();  // magic, already checked
   const auto major = h.get<std::uint16_t>();
@@ -216,7 +221,8 @@ void parse_layout(const unsigned char* base, std::size_t size, bool verify, Pars
   const auto file_bytes = h.get<std::uint64_t>();
 
   if (header_bytes != mf::kHeaderBytes) format_error("unexpected header size");
-  if (kind > static_cast<std::uint32_t>(RouterKind::kNeuralW8A16)) format_error("unknown router kind");
+  if (kind > static_cast<std::uint32_t>(RouterKind::kNeuralW8A16))
+    format_error("unknown router kind");
   if ((flags & ~mf::kFlagHasKeys) != 0) format_error("unknown flags");
   if (out.num_keys == 0 || out.num_keys > kMaxKeys) format_error("invalid key count");
   if (out.num_stage2 == 0 || out.num_stage2 > std::numeric_limits<std::uint32_t>::max()) {
@@ -230,12 +236,13 @@ void parse_layout(const unsigned char* base, std::size_t size, bool verify, Pars
   // ---- header + table checksum ----------------------------------------------
   // Always checked (it is tiny), before any table entry is trusted. The
   // section count is bounded above, so table_end cannot overflow.
-  const std::size_t table_end = mf::kHeaderBytes + std::size_t{section_count} * mf::kSectionEntryBytes;
+  const std::size_t table_end =
+      mf::kHeaderBytes + std::size_t{section_count} * mf::kSectionEntryBytes;
   if (table_end > size) format_error("section table exceeds file");
   std::uint32_t stored_header_crc;
   std::memcpy(&stored_header_crc, base + 60, 4);
-  if (detail::crc32c(base + mf::kHeaderBytes, table_end - mf::kHeaderBytes, detail::crc32c(base, 60)) !=
-      stored_header_crc) {
+  if (detail::crc32c(base + mf::kHeaderBytes, table_end - mf::kHeaderBytes,
+                     detail::crc32c(base, 60)) != stored_header_crc) {
     throw ModelFileError(ModelErrorCode::kChecksum, "model file: header checksum mismatch");
   }
 
@@ -268,10 +275,18 @@ void parse_layout(const unsigned char* base, std::size_t size, bool verify, Pars
   for (const SectionEntry& e : out.sections) {
     const SectionEntry** slot = nullptr;
     switch (e.kind) {
-      case mf::Section::kMeta: slot = &out.meta; break;
-      case mf::Section::kRouter: slot = &out.router; break;
-      case mf::Section::kStage2: slot = &out.stage2; break;
-      case mf::Section::kKeys: slot = &out.keys; break;
+      case mf::Section::kMeta:
+        slot = &out.meta;
+        break;
+      case mf::Section::kRouter:
+        slot = &out.router;
+        break;
+      case mf::Section::kStage2:
+        slot = &out.stage2;
+        break;
+      case mf::Section::kKeys:
+        slot = &out.keys;
+        break;
     }
     if (slot == nullptr) continue;
     if (*slot != nullptr) format_error("duplicate section");
@@ -279,7 +294,8 @@ void parse_layout(const unsigned char* base, std::size_t size, bool verify, Pars
   }
   if (!out.meta || !out.router || !out.stage2) format_error("missing a required section");
   if (out.has_keys != (out.keys != nullptr)) format_error("keys flag and sections disagree");
-  if (out.stage2->bytes != out.num_stage2 * mf::kStage2RecordBytes) format_error("stage-2 size mismatch");
+  if (out.stage2->bytes != out.num_stage2 * mf::kStage2RecordBytes)
+    format_error("stage-2 size mismatch");
   if (out.keys && out.keys->bytes != out.num_keys * sizeof(Key)) format_error("keys size mismatch");
 }
 
@@ -302,7 +318,8 @@ FastRMI<Stage1> assemble(const unsigned char* base, const ParsedFile& pf, KeyVie
   parts.stats.max_window_size = meta.get<std::int64_t>();
 
   // ROUTER: parsed by the policy; it must consume the section exactly.
-  detail::ByteReader router(base + pf.router->offset, static_cast<std::size_t>(pf.router->bytes), "ROUTER");
+  detail::ByteReader router(base + pf.router->offset, static_cast<std::size_t>(pf.router->bytes),
+                            "ROUTER");
   parts.stage1.load(router);
   if (router.remaining() != 0) router.fail("trailing bytes");
 
@@ -322,7 +339,8 @@ void write_file_atomically(const std::string& path, const std::vector<unsigned c
   {
     std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
     if (!out) throw ModelFileError(ModelErrorCode::kIo, "cannot create '" + tmp + "'");
-    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    out.write(reinterpret_cast<const char*>(bytes.data()),
+              static_cast<std::streamsize>(bytes.size()));
     out.flush();
     if (!out) throw ModelFileError(ModelErrorCode::kIo, "cannot write '" + tmp + "'");
   }
@@ -342,10 +360,14 @@ DeployedIndex DeployedIndex::build(std::vector<Key> keys, const BuildConfig& con
   // the KeyView the model keeps points at their final location.
   Variant v = [&]() -> Variant {
     switch (config.router) {
-      case RouterKind::kLinear: return Variant(std::in_place_index<0>, config.num_stage2);
-      case RouterKind::kNeuralF64: return Variant(std::in_place_index<1>, config.num_stage2, config.neural);
-      case RouterKind::kNeuralF32: return Variant(std::in_place_index<2>, config.num_stage2, config.neural);
-      case RouterKind::kNeuralW8A16: return Variant(std::in_place_index<3>, config.num_stage2, config.neural);
+      case RouterKind::kLinear:
+        return Variant(std::in_place_index<0>, config.num_stage2);
+      case RouterKind::kNeuralF64:
+        return Variant(std::in_place_index<1>, config.num_stage2, config.neural);
+      case RouterKind::kNeuralF32:
+        return Variant(std::in_place_index<2>, config.num_stage2, config.neural);
+      case RouterKind::kNeuralW8A16:
+        return Variant(std::in_place_index<3>, config.num_stage2, config.neural);
     }
     throw std::invalid_argument("unknown router kind");
   }();
@@ -384,7 +406,8 @@ DeployedIndex DeployedIndex::load(const std::string& path, const LoadOptions& op
     if (options.keys.size() != pf.num_keys) {
       throw ModelFileError(ModelErrorCode::kKeysMismatch,
                            "model file has no keys: supply the " + std::to_string(pf.num_keys) +
-                               " keys it was built on (got " + std::to_string(options.keys.size()) + ")");
+                               " keys it was built on (got " + std::to_string(options.keys.size()) +
+                               ")");
     }
     if (options.verify_supplied_keys &&
         detail::crc32c(options.keys.data(), options.keys.size() * sizeof(Key)) != pf.keys_crc) {
@@ -405,7 +428,8 @@ DeployedIndex DeployedIndex::load(const std::string& path, const LoadOptions& op
       case RouterKind::kNeuralF32:
         return Variant(std::in_place_index<2>, assemble<NeuralF32Stage1>(base, pf, keys, backing));
       case RouterKind::kNeuralW8A16:
-        return Variant(std::in_place_index<3>, assemble<NeuralW8A16Stage1>(base, pf, keys, backing));
+        return Variant(std::in_place_index<3>,
+                       assemble<NeuralW8A16Stage1>(base, pf, keys, backing));
     }
     format_error("unknown router kind");
   };
@@ -415,31 +439,31 @@ DeployedIndex DeployedIndex::load(const std::string& path, const LoadOptions& op
 }
 
 Position DeployedIndex::lookup(Key key) const noexcept {
-  return std::visit([key](const auto& rmi) { return rmi.lookup(key); }, index_);
+  return dispatch([key](const auto& rmi) { return rmi.lookup(key); });
 }
 
 void DeployedIndex::lookup_batch(const Key* keys, std::size_t count, Position* out,
                                  std::size_t threads, const std::vector<int>& cpus) const {
-  std::visit([&](const auto& rmi) { parallel_lookup(rmi, keys, count, out, threads, cpus); }, index_);
+  dispatch([&](const auto& rmi) { parallel_lookup(rmi, keys, count, out, threads, cpus); });
 }
 
 std::size_t DeployedIndex::size() const noexcept {
-  return std::visit([](const auto& rmi) { return rmi.keys().size(); }, index_);
+  return dispatch([](const auto& rmi) { return rmi.keys().size(); });
 }
 std::size_t DeployedIndex::num_stage2() const noexcept {
-  return std::visit([](const auto& rmi) { return rmi.num_stage2_models(); }, index_);
+  return dispatch([](const auto& rmi) { return rmi.num_stage2_models(); });
 }
 std::size_t DeployedIndex::memory_bytes() const noexcept {
-  return std::visit([](const auto& rmi) { return rmi.memory_bytes(); }, index_);
+  return dispatch([](const auto& rmi) { return rmi.memory_bytes(); });
 }
 std::string DeployedIndex::name() const {
-  return std::visit([](const auto& rmi) { return rmi.name(); }, index_);
+  return dispatch([](const auto& rmi) { return rmi.name(); });
 }
 ErrorStats DeployedIndex::error_stats() const noexcept {
-  return std::visit([](const auto& rmi) { return rmi.error_stats(); }, index_);
+  return dispatch([](const auto& rmi) { return rmi.error_stats(); });
 }
 KeyView DeployedIndex::keys() const noexcept {
-  return std::visit([](const auto& rmi) { return rmi.keys(); }, index_);
+  return dispatch([](const auto& rmi) { return rmi.keys(); });
 }
 
 }  // namespace learnedindex
