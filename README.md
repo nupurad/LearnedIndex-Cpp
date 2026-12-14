@@ -576,7 +576,7 @@ Every push and pull request runs `.github/workflows/ci.yml`:
 | clang-tidy | Ubuntu 24.04 | Zero findings under the `.clang-tidy` policy (LLVM 18). |
 | linux-x86_64 gcc / clang / gcc-avx2 / gcc-scalar | Ubuntu 24.04 | Build with `-Werror` and all tests, for both compilers and every x86 SIMD variant. |
 | linux-arm64 gcc / clang / gcc-scalar | Ubuntu 24.04 arm64 | Same, natively on AArch64 (NEON and scalar). |
-| macos-arm64-appleclang | macOS 14, Apple Silicon | Apple Clang, Mach-O exported-symbols list, `std::pmr` on Apple's libc++. |
+| macos-arm64-appleclang | macOS 15, Apple Silicon | Apple Clang, Mach-O exported-symbols list, `std::pmr` on Apple's libc++. |
 | debug-asan / debug-tsan × x86_64 / arm64 | Ubuntu 22.04 | AddressSanitizer + UBSan and ThreadSanitizer on both architectures. |
 | android-arm64-v8a | Ubuntu 24.04 + NDK r27c | Cross-compiles the library, C API, tests and benchmark for Android API 24. |
 
@@ -729,6 +729,10 @@ suite passes under AddressSanitizer + UndefinedBehaviorSanitizer with
 | 3 | Linux: `perf_event_open` counters per lookup (getrusage fallback, callgrind tool), CPU pinning to the fastest core, 2 MB transparent huge pages, sanitizer presets, std::map vs TreeMap investigation | **done** |
 | 4 | Edge deployment: versioned, checksummed model file loaded zero-copy with `mmap`, C API shared library (only `li_*` exported), deterministic parallel build, multithreaded lookups | **done** |
 | 5 | Platform and CI: Android NDK arm64-v8a preset + `adb` runner, GitHub Actions on Linux x86-64/arm64 (GCC, Clang, SIMD variants, sanitizers), macOS and Android, enforced clang-format / clang-tidy, release packages on tags | **done** |
+
+## License
+
+MIT. See [LICENSE](LICENSE).
 
 ## Reference
 

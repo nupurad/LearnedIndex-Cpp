@@ -29,7 +29,7 @@ jobs:
     name: clang-format
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install clang-format (pinned)
         run: pipx install "clang-format==${CLANG_FORMAT_VERSION}"
       - name: Check formatting
@@ -40,7 +40,7 @@ jobs:
     name: clang-tidy
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install LLVM 18
         run: sudo apt-get update && sudo apt-get install -y clang-18 clang-tidy-18
       - name: Configure (exports compile_commands.json)
@@ -68,14 +68,15 @@ jobs:
           - { name: linux-arm64-clang, os: ubuntu-24.04-arm, cc: clang-18, cxx: clang++-18, preset: release }
           - { name: linux-arm64-gcc-scalar, os: ubuntu-24.04-arm, cc: gcc, cxx: g++, preset: release-scalar }
           # macOS on Apple Silicon: Apple Clang, NEON, Mach-O export list.
-          - { name: macos-arm64-appleclang, os: macos-14, cc: clang, cxx: clang++, preset: release, bench: true }
+          # (macos-15 = macOS 15 arm64; the macos-14 image has been retired.)
+          - { name: macos-arm64-appleclang, os: macos-15, cc: clang, cxx: clang++, preset: release, bench: true }
     env:
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
       # std::pmr (used by ArenaMapIndex) needs macOS 14+ in Apple's libc++.
       MACOSX_DEPLOYMENT_TARGET: "14.0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Clang 18
         if: startsWith(matrix.cc, 'clang-')
         run: sudo apt-get update && sudo apt-get install -y clang-18
@@ -92,7 +93,7 @@ jobs:
           | tee "li_bench-${{ matrix.name }}.txt"
       - name: Upload benchmark output
         if: matrix.bench
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: li_bench-${{ matrix.name }}
           path: li_bench-${{ matrix.name }}.txt
@@ -121,7 +122,7 @@ jobs:
           - { arch: x86_64, os: ubuntu-22.04 }
           - { arch: arm64, os: ubuntu-22.04-arm }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Configure
         run: cmake --preset ${{ matrix.preset }}
       - name: Build
@@ -134,7 +135,7 @@ jobs:
     name: android-arm64-v8a (NDK r27c, API 24)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install the Android NDK (pinned)
         id: ndk
         uses: nttld/setup-ndk@v1
@@ -156,7 +157,7 @@ jobs:
           file build/android-arm64/li_bench | grep -q "ARM aarch64"
       # Downloadable binaries: run them on a phone with tools/android_run.sh.
       - name: Upload Android binaries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-arm64-v8a-binaries
           path: |
